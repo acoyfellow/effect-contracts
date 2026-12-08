@@ -3,6 +3,7 @@ node_modules/
 .wrangler/
 .dev.vars
 .guardrail/
+.scout/
 *.sqlite
 *.sqlite-journal
 *.log
