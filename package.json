@@ -1,0 +1,31 @@
+{
+  "name": "@acoyfellow/effect-contracts",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Machine-checkable agent footprint claims, Alchemy Domain scope compiler, deterministic git + Fact Graph + Spore reconciler, and signed replayable receipts.",
+  "bin": {
+    "effect-contracts": "./bin/effect-contracts.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./claim": "./src/claim.mjs",
+    "./alchemy": "./src/alchemy-compiler.mjs",
+    "./reconcile": "./src/reconcile.mjs",
+    "./receipt": "./src/receipt.mjs",
+    "./adapters/my-ax": "./adapters/my-ax.mjs",
+    "./adapters/claude-code": "./adapters/claude-code.mjs"
+  },
+  "scripts": {
+    "laws": "node scripts/enforce-laws.mjs",
+    "specs": "node scripts/verify-drift-lock.mjs",
+    "test": "node --test test/effect_contracts.test.mjs",
+    "bench": "node bench/overreach_bench.mjs",
+    "bench:live": "node bench/live_llm_trial.mjs",
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8798",
+    "ci": "node scripts/enforce-laws.mjs && node scripts/verify-drift-lock.mjs && npm test"
+  },
+  "dependencies": {
+    "@acoyfellow/sundog": "github:acoyfellow/sundog"
+  },
+  "license": "MIT"
+}

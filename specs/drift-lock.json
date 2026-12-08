@@ -1,0 +1,27 @@
+{
+  "version": "1.0.0",
+  "paths": {
+    "effect-contract-reconcile": {
+      "spec": "specs/effect_contract.spock",
+      "files": {
+        "specs/effect_contract.spock": "4aa05799efcd8bb72deb639c8fa0039059bc64b2adc0d15aa43db8920fffda54",
+        "src/claim.mjs": "a0a470a136818074bacefb95e03ea0c4a1830697d518dae3061cf470cc882e58",
+        "src/alchemy-compiler.mjs": "13e8bf9de7e8a85bb4f51a5d37979a7c155abafb1beb8a6e0dd32834ab711f8e",
+        "src/reconcile.mjs": "61f3b3088e8dc05b465359709ccf5c2916e9198ceef47a40903d87710c69cfa8",
+        "adapters/my-ax.mjs": "37e28d560fe71cfaa395665fb556ee96627f638584b52403ba602a9a88760b1f",
+        "adapters/claude-code.mjs": "984dfaf0aeec9063987eca1c033d8325a0e2ab016af35a7ea4e0dec5b0c749af",
+        "adapters/pi.ts": "251b073cb847ec93cd098e82270e3e391dd9dd997f2074b7cefb482aba521501",
+        "test/effect_contracts.test.mjs": "4b5b68bfa6c1b509eb6d9f2867792184472b2f4a2e71979308c23b268b7b139c"
+      }
+    },
+    "receipt-replay": {
+      "spec": "specs/receipt_replay.spock",
+      "files": {
+        "specs/receipt_replay.spock": "56838bd2634fd35c5b54429ed8cda15f0efb605ce761ad6534785470672ea369",
+        "src/receipt.mjs": "83bd077dc866d6fbd19696b9a13be22ca77310fcd517754fc71caf5d893dc6f0",
+        "src/index.mjs": "9c74bfa2db10b2af5b954034688c173b72116375004faf643dbe339ebb70f2f5",
+        "test/effect_contracts.test.mjs": "4b5b68bfa6c1b509eb6d9f2867792184472b2f4a2e71979308c23b268b7b139c"
+      }
+    }
+  }
+}

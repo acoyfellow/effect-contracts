@@ -1,0 +1,87 @@
+const VERIFY_INTEGRITY: Bool;
+
+struct State {
+    signed: Bool,
+    tampered: Bool,
+    integrity_ok: Bool,
+    replayed_bit_identical: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            signed: false,
+            tampered: false,
+            integrity_ok: false,
+            replayed_bit_identical: false,
+        }
+    }
+
+    action sign_and_replay(self) -> State {
+        require !self.signed;
+        Self {
+            ..self,
+            signed: true,
+            tampered: false,
+            integrity_ok: true,
+            replayed_bit_identical: true,
+        }
+    }
+
+    action tamper_strict(self) -> State {
+        require VERIFY_INTEGRITY;
+        require self.signed;
+        require !self.tampered;
+        Self {
+            ..self,
+            tampered: true,
+            integrity_ok: false,
+            replayed_bit_identical: false,
+        }
+    }
+
+    action tamper_buggy_accept(self) -> State {
+        require !VERIFY_INTEGRITY;
+        require self.signed;
+        require !self.tampered;
+        Self {
+            ..self,
+            tampered: true,
+            integrity_ok: true,
+            replayed_bit_identical: true,
+        }
+    }
+
+    fn tamper_never_verifies(self) -> Bool {
+        if self.tampered {
+            !self.integrity_ok && !self.replayed_bit_identical
+        } else {
+            true
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.sign_and_replay(),
+            self.tamper_strict(),
+            self.tamper_buggy_accept(),
+        }
+    }
+}
+
+model ok {
+    init = State::init;
+    next = State::next;
+    deadlock = false;
+    const VERIFY_INTEGRITY = true;
+    invariants = [State::tamper_never_verifies];
+}
+
+model broken {
+    init = State::init;
+    next = State::next;
+    deadlock = false;
+    const VERIFY_INTEGRITY = false;
+    invariants = [State::tamper_never_verifies];
+    expect = invariant(State::tamper_never_verifies);
+}

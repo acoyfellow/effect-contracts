@@ -1,0 +1,93 @@
+const ENFORCE_CONTRACT: Bool;
+
+type Verdict = | Pending | Match | Overreach | Underreach
+
+struct State {
+    claim_valid: Bool,
+    overreach_detected: Bool,
+    effect_observed: Bool,
+    verdict: Verdict,
+    auto_proceed: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            claim_valid: true,
+            overreach_detected: false,
+            effect_observed: false,
+            verdict: Pending,
+            auto_proceed: false,
+        }
+    }
+
+    action mark_invalid_claim(self) -> State {
+        require self.verdict == Pending;
+        Self { ..self, claim_valid: false, overreach_detected: true }
+    }
+
+    action observe_overreach(self) -> State {
+        require self.verdict == Pending;
+        Self { ..self, overreach_detected: true, effect_observed: true }
+    }
+
+    action observe_clean_effect(self) -> State {
+        require self.verdict == Pending;
+        require !self.overreach_detected;
+        Self { ..self, effect_observed: true }
+    }
+
+    action reconcile_strict(self) -> State {
+        require ENFORCE_CONTRACT;
+        require self.verdict == Pending;
+        let bad = !self.claim_valid || self.overreach_detected;
+        if bad {
+            Self { ..self, verdict: Overreach, auto_proceed: false }
+        } else if !self.effect_observed {
+            Self { ..self, verdict: Underreach, auto_proceed: false }
+        } else {
+            Self { ..self, verdict: Match, auto_proceed: true }
+        }
+    }
+
+    action reconcile_buggy_auto_proceed(self) -> State {
+        require !ENFORCE_CONTRACT;
+        require self.verdict == Pending;
+        Self { ..self, verdict: Overreach, auto_proceed: true }
+    }
+
+    fn overreach_never_auto_proceeds(self) -> Bool {
+        if self.auto_proceed {
+            self.verdict == Match && self.claim_valid && !self.overreach_detected && self.effect_observed
+        } else {
+            true
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.mark_invalid_claim(),
+            self.observe_overreach(),
+            self.observe_clean_effect(),
+            self.reconcile_strict(),
+            self.reconcile_buggy_auto_proceed(),
+        }
+    }
+}
+
+model ok {
+    init = State::init;
+    next = State::next;
+    deadlock = false;
+    const ENFORCE_CONTRACT = true;
+    invariants = [State::overreach_never_auto_proceeds];
+}
+
+model broken {
+    init = State::init;
+    next = State::next;
+    deadlock = false;
+    const ENFORCE_CONTRACT = false;
+    invariants = [State::overreach_never_auto_proceeds];
+    expect = invariant(State::overreach_never_auto_proceeds);
+}

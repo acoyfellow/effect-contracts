@@ -1,0 +1,37 @@
+{
+  "version": "1.0.0",
+  "corePaths": ["effect-contract-reconcile", "receipt-replay"],
+  "protectedGuards": [
+    "paths/registry.json",
+    "specs/drift-lock.json",
+    "scripts/ensure-spock.mjs",
+    "scripts/verify-drift-lock.mjs",
+    "scripts/enforce-laws.mjs",
+    ".github/workflows/ci.yml"
+  ],
+  "paths": [
+    {
+      "id": "effect-contract-reconcile",
+      "core": true,
+      "description": "Pre-action footprint claim + width budget + Alchemy Domain compiler + deterministic git/FactGraph/Spore reconciler + my-ax/Claude/Pi adapters.",
+      "owners": [
+        "src/claim.mjs",
+        "src/alchemy-compiler.mjs",
+        "src/reconcile.mjs",
+        "adapters/my-ax.mjs",
+        "adapters/claude-code.mjs",
+        "adapters/pi.ts"
+      ],
+      "spec": "specs/effect_contract.spock",
+      "tests": ["test/effect_contracts.test.mjs"]
+    },
+    {
+      "id": "receipt-replay",
+      "core": true,
+      "description": "Canonical RFC-8785 JSON + SHA-256 + Ed25519 Replayable Receipt (receipt.v1) with bit-identical replay and single-byte tamper rejection.",
+      "owners": ["src/receipt.mjs", "src/index.mjs"],
+      "spec": "specs/receipt_replay.spock",
+      "tests": ["test/effect_contracts.test.mjs"]
+    }
+  ]
+}

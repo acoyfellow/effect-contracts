@@ -1,0 +1,17 @@
+{
+  "id": "f_401096a7",
+  "layer": "a11y:wcag",
+  "kind": "bug",
+  "severity": "medium",
+  "confidence": 0.95,
+  "impactScore": 48,
+  "title": "[WCAG 2.5.8] Undersized touch target (150x20px < 24px) on \"Compile from Alchemy\"",
+  "attribution": "target-size on button#compile-alchemy-btn",
+  "detail": "button#compile-alchemy-btn measures 150x20px, below WCAG 2.2 AA minimum 24x24px.",
+  "fixHint": "Increase padding or min-w/min-h on button#compile-alchemy-btn to at least 24x24px.",
+  "verifySpec": {
+    "url": "https://contracts.customer0.dev/",
+    "layer": "a11y:wcag",
+    "checkId": "target-size:button#compile-alchemy-btn"
+  }
+}

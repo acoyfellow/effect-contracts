@@ -1,0 +1,8 @@
+node_modules/
+.cache/
+.wrangler/
+.dev.vars
+.guardrail/
+*.sqlite
+*.sqlite-journal
+*.log
