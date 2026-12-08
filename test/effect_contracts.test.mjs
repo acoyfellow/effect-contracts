@@ -345,7 +345,10 @@ test("Seeded SQLite E2E trace conforms to specs/effect_contract.spock and mutate
 });
 
 test("Headless Pi adapter loads cleanly via Pi loadExtensions when available and blocks undeclared writes", async () => {
-  const piLoader = "/Users/jcoeyman/.nvm/versions/node/v22.23.4/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
+  const piBin = spawnSync("which", ["pi"], { encoding: "utf8" });
+  if (piBin.status !== 0 || !piBin.stdout.trim()) return;
+  const realBin = fs.realpathSync(piBin.stdout.trim());
+  const piLoader = path.resolve(path.dirname(realBin), "core/extensions/loader.js");
   if (!fs.existsSync(piLoader)) return;
 
   const { loadExtensions } = await import(piLoader);

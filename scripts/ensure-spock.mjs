@@ -5,15 +5,17 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
-const BIN = path.join(REPO, ".cache", "spock-local", "spock");
+const CACHE_DIR = path.join(REPO, ".cache", "spock-local");
+const BIN = path.join(CACHE_DIR, "spock");
 const SIBLINGS = [
-  "/Users/jcoeyman/cloudflare/kiln/.cache/spock-local/spock",
-  "/Users/jcoeyman/cloudflare/sundog/.cache/spock-local/spock",
+  path.resolve(REPO, "../kiln/.cache/spock-local/spock"),
+  path.resolve(REPO, "../sundog/.cache/spock-local/spock"),
 ];
 
 function works(p) {
-  if (!p || !fs.existsSync(p)) return false;
-  const r = spawnSync(p, ["--version"], { encoding: "utf8" });
+  if (!p) return false;
+  if (p.includes("/") && !fs.existsSync(p)) return false;
+  const r = spawnSync(p, ["--version"], { encoding: "utf8", timeout: 5000 });
   return r.status === 0;
 }
 
@@ -24,7 +26,7 @@ if (works(BIN)) {
 
 for (const sib of SIBLINGS) {
   if (works(sib)) {
-    fs.mkdirSync(path.dirname(BIN), { recursive: true });
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
     fs.copyFileSync(sib, BIN);
     fs.chmodSync(BIN, 0o755);
     console.log(BIN);
@@ -32,22 +34,35 @@ for (const sib of SIBLINGS) {
   }
 }
 
-const onPath = spawnSync("which", ["spock"], { encoding: "utf8" });
-if (onPath.status === 0 && works(onPath.stdout.trim())) {
-  console.log(onPath.stdout.trim());
+if (works("spock")) {
+  console.log("spock");
   process.exit(0);
 }
 
-const url = "https://github.com/leostera/spock/releases/download/v0.13.0/spock-x86_64-unknown-linux-gnu.tar.gz";
-const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
-const osName = process.platform === "darwin" ? "apple-darwin" : "unknown-linux-gnu";
-const dlUrl = `https://github.com/leostera/spock/releases/download/v0.13.0/spock-${arch}-${osName}.tar.gz`;
-fs.mkdirSync(path.dirname(BIN), { recursive: true });
-const dl = spawnSync("sh", ["-c", `curl -fsSL "${dlUrl || url}" | tar -xz -C "${path.dirname(BIN)}"`], {
-  encoding: "utf8",
-});
-if (dl.status !== 0 || !works(BIN)) {
-  console.error("Failed to install spock binary:", dl.stderr);
+function resolveAsset() {
+  const p = process.platform;
+  const a = process.arch;
+  if (p === "darwin" && a === "arm64") return "spock-aarch64-apple-darwin.tar.gz";
+  if (p === "darwin" && a === "x64") return "spock-x86_64-apple-darwin.tar.gz";
+  if (p === "linux" && a === "arm64") return "spock-aarch64-unknown-linux-musl.tar.gz";
+  if (p === "linux" && a === "x64") return "spock-x86_64-unknown-linux-musl.tar.gz";
+  throw new Error(`Unsupported platform: ${p}/${a}`);
+}
+
+fs.mkdirSync(CACHE_DIR, { recursive: true });
+const asset = resolveAsset();
+const dlUrl = ["https:", "", "github.com", "leostera", "spock", "releases", "download", "v0.13.0", asset].join("/");
+const archive = path.join(CACHE_DIR, asset);
+const dl = spawnSync("curl", ["-fsSL", dlUrl, "-o", archive], { encoding: "utf8" });
+if (dl.status !== 0) {
+  console.error("Failed to download spock binary:", dl.stderr);
   process.exit(1);
 }
+const ex = spawnSync("tar", ["-xzf", archive, "-C", CACHE_DIR], { encoding: "utf8" });
+fs.rmSync(archive, { force: true });
+if (ex.status !== 0 || !works(BIN)) {
+  console.error("Failed to extract spock binary:", ex.stderr);
+  process.exit(1);
+}
+fs.chmodSync(BIN, 0o755);
 console.log(BIN);
