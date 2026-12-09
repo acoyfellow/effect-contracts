@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<title>effect-contracts · brand</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/PaperMono.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Paper Mono"; src: url("/fonts/PaperMono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+:root {
+  --bg: #ffffff; --bg-2: #fafafa; --fg: #171717; --fg-2: #4d4d4d; --fg-3: #8f8f8f;
+  --line: #eaeaea; --line-2: #d4d4d4; --red: #d42a1c; --red-bg: #fdecea; --green: #107a3e; --green-bg: #e9f6ee;
+  --font: "Paper Mono", ui-monospace, Menlo, monospace;
+  --radius: 8px; --page: 1120px; --measure: 64ch;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #000000; --bg-2: #0a0a0a; --fg: #ededed; --fg-2: #a1a1a1; --fg-3: #6f6f6f;
+    --line: #2e2e2e; --line-2: #3d3d3d; --red: #ff6b5e; --red-bg: #2a1210; --green: #4cc38a; --green-bg: #0f2419; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/22px var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--fg); text-underline-offset: 3px; }
+.page { max-width: var(--page); margin: 0 auto; padding: 32px 32px 96px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+.word { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; text-decoration: none; min-height: 40px; }
+header small { color: var(--fg-3); }
+section { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 48px; padding: 64px 0; border-bottom: 1px solid var(--line); }
+section:last-of-type { border-bottom: 0; }
+h2 { margin: 0; font-size: 14px; font-weight: 600; }
+h2 span { display: block; color: var(--fg-3); font-weight: 400; margin-bottom: 8px; }
+.lede { margin: 0 0 24px; color: var(--fg-2); max-width: var(--measure); }
+.big { font-size: 20px; line-height: 30px; color: var(--fg); font-weight: 500; letter-spacing: -0.01em; }
+.row { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; }
+.cell { display: grid; gap: 8px; justify-items: start; }
+.cell small, .sw small, .type small, .note { color: var(--fg-3); font-size: 12px; }
+.plate { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; display: grid; place-items: center; color: var(--fg); }
+.plate.inv { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.sw { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.sw i { display: block; height: 64px; border-radius: var(--radius); border: 1px solid var(--line); }
+.sw b { display: block; font-weight: 600; margin-top: 8px; }
+.type > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; padding: 16px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.type > div:first-child { border-top: 0; padding-top: 0; }
+.term { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); padding: 20px 24px; max-width: 720px; }
+.term .cmd { color: var(--fg-3); margin-bottom: 12px; }
+.term .cmd b { color: var(--fg); font-weight: 400; }
+.term .f { display: grid; grid-template-columns: 20px minmax(0, 260px) minmax(0, 1fr); gap: 8px; }
+.term .x { color: var(--red); }
+.term .r { color: var(--fg-2); }
+.term .sum { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-2); color: var(--fg-3); }
+.term .sum b { color: var(--red); font-weight: 600; }
+.term .sum b.ok { color: var(--green); }
+pre { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); padding: 20px 24px; font: 13px/22px var(--font); overflow-x: auto; max-width: 720px; }
+pre .k { color: var(--fg); }
+pre .s { color: var(--fg-2); }
+.parts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--fg); background: var(--fg); color: var(--bg); font: 500 14px var(--font); text-decoration: none; }
+.btn.line { background: var(--bg); color: var(--fg); border-color: var(--line-2); }
+.pill { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 999px; }
+.pill span { color: var(--fg-3); }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); }
+.seg span { padding: 6px 14px; border-radius: 999px; color: var(--fg-2); }
+.seg span.on { background: var(--bg); color: var(--fg); border: 1px solid var(--line-2); }
+.tag { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.tag.bad { background: var(--red-bg); color: var(--red); }
+.tag.good { background: var(--green-bg); color: var(--green); }
+.verdict { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0; }
+.verdict.bad { color: var(--red); }
+.verdict.good { color: var(--green); }
+.rules ol { margin: 0; padding-left: 20px; max-width: var(--measure); }
+.rules li { margin: 10px 0; }
+.rules li span { color: var(--fg-2); }
+.voice { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.voice b { font-weight: 600; }
+.voice ul { margin: 8px 0 0; padding-left: 18px; color: var(--fg-2); }
+.voice li { margin: 6px 0; }
+@media (max-width: 820px) {
+  .page { padding: 24px 20px 64px; }
+  section { grid-template-columns: 1fr; gap: 16px; padding: 40px 0; }
+  .sw { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .type > div { grid-template-columns: 1fr; gap: 4px; }
+  .voice { grid-template-columns: 1fr; }
+  .term .f { grid-template-columns: 20px minmax(0, 1fr); }
+  .term .f .r { grid-column: 2; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <a class="word" href="/"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg>effect-contracts</a>
+  <small>brand · one page · rev A</small>
+</header>
+<main>
+
+<section>
+  <h2><span>01</span>Idea</h2>
+  <div>
+    <p class="lede big">effect-contracts checks that a coding agent only changed what you allowed. The brand looks like the tool: a plain terminal, one boundary, and red only when something crossed it.</p>
+    <p class="lede">Monochrome by default. Code comes first, before any picture or claim. Every number on a page links to the data behind it.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span>02</span>Mark</h2>
+  <div>
+    <p class="lede">Four corners and a dot. The corners mark what you allowed; the dot is the change, inside them. It is drawn on a 20 px grid with a 2 px stroke and always uses the text colour.</p>
+    <div class="row">
+      <div class="cell"><div class="plate"><svg width="120" height="120" viewBox="0 0 20 20"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg></div><small>120</small></div>
+      <div class="cell"><div class="plate"><svg width="40" height="40" viewBox="0 0 20 20"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg></div><small>40</small></div>
+      <div class="cell"><div class="plate"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg></div><small>20, nav</small></div>
+      <div class="cell"><div class="plate"><svg width="16" height="16" viewBox="0 0 20 20"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg></div><small>16, minimum</small></div>
+      <div class="cell"><div class="plate inv"><svg width="40" height="40" viewBox="0 0 20 20"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg></div><small>inverted</small></div>
+    </div>
+    <p class="lede" style="margin-top:24px">The word is lowercase <b>effect-contracts</b>, Paper Mono 600, 10 px from the mark. Never colour the mark red or green.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span>03</span>Colour</h2>
+  <div>
+    <p class="lede">Grey does all the work. Red means a change crossed the boundary. Green means a check passed. No other colours.</p>
+    <div class="sw">
+      <div><i style="background:var(--bg)"></i><b>Background</b><small>#FFFFFF · #000000 dark</small></div>
+      <div><i style="background:var(--bg-2)"></i><b>Surface</b><small>#FAFAFA · code, cards</small></div>
+      <div><i style="background:var(--line)"></i><b>Line</b><small>#EAEAEA · borders</small></div>
+      <div><i style="background:var(--fg-3)"></i><b>Quiet</b><small>#8F8F8F · labels, notes</small></div>
+      <div><i style="background:var(--fg-2)"></i><b>Body</b><small>#4D4D4D · paragraphs</small></div>
+      <div><i style="background:var(--fg)"></i><b>Ink</b><small>#171717 · headings, code</small></div>
+      <div><i style="background:var(--red)"></i><b>Outside</b><small>#D42A1C · violations only</small></div>
+      <div><i style="background:var(--green)"></i><b>Inside</b><small>#107A3E · passes only</small></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span>04</span>Type</h2>
+  <div class="type">
+    <div><small>Title · 48 / 52 · 600</small><span style="font-size:40px;line-height:46px;font-weight:600;letter-spacing:-0.03em">Your agent only touches what you allow.</span></div>
+    <div><small>Section · 32 / 40 · 600</small><span style="font-size:28px;line-height:36px;font-weight:600;letter-spacing:-0.02em">Try it on a real diff</span></div>
+    <div><small>Verdict · 20 / 28 · 500</small><span class="verdict bad">Fails. 2 changes outside the boundary.</span></div>
+    <div><small>Lede · 16 / 26 · 400</small><span style="font-size:16px;line-height:26px;color:var(--fg-2)">This is a thin check between your coding agent and your repo.</span></div>
+    <div><small>Body · 14 / 22 · 400</small><span style="color:var(--fg-2)">After the agent edits, the check reads the real diff and names every change outside that list.</span></div>
+    <div><small>Note · 12 / 18 · 400</small><span class="note">Median of 500 checks. Raw data in receipts/overreach_bench.json.</span></div>
+  </div>
+  <div></div>
+  <p class="lede" style="grid-column:2">Paper Mono everywhere, self-hosted, OFL. Sentence case. Semibold 600 is the heaviest weight; never bold 700.</p>
+</section>
+
+<section>
+  <h2><span>05</span>Output</h2>
+  <div>
+    <p class="lede">Terminal output is the hero image. Show the command, one line per finding, then the summary. A finding is always file, line, short reason.</p>
+    <div class="term">
+      <div class="cmd">$ <b>npx effect-contracts check</b></div>
+      <div class="f"><span class="x">✕</span><span>src/auth/middleware.ts:1</span><span class="r">file is not in writes</span></div>
+      <div class="f"><span class="x">✕</span><span>src/billing/invoices.ts:5</span><span class="r">env.AUTH_SESSIONS is not in bindings</span></div>
+      <div class="sum"><b>OVERREACH</b> 2 changes outside the boundary · exit 2</div>
+    </div>
+    <div class="term" style="margin-top:16px">
+      <div class="cmd">$ <b>npx effect-contracts check</b></div>
+      <div class="sum" style="margin-top:0;padding-top:0;border-top:0"><b class="ok">MATCH</b> every change is inside the boundary · exit 0</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span>06</span>Code</h2>
+  <div>
+    <p class="lede">The boundary file is shown in full, one key per line, never minified. Strings are one shade lighter than keys.</p>
+<pre>{
+  <span class="k">"writes"</span>: [<span class="s">"src/billing/**"</span>],
+  <span class="k">"bindings"</span>: [<span class="s">"BILLING_DB"</span>],
+  <span class="k">"sql"</span>: {
+    <span class="k">"tables"</span>: [<span class="s">"invoices"</span>],
+    <span class="k">"verbs"</span>: [<span class="s">"SELECT"</span>]
+  }
+}</pre>
+  </div>
+</section>
+
+<section>
+  <h2><span>07</span>Parts</h2>
+  <div>
+    <p class="lede">Borders, not shadows. 8 px corners, 999 px for pills. Every control is at least 40 px tall.</p>
+    <div class="parts">
+      <a class="btn" href="#">Set it up</a>
+      <a class="btn line" href="#">GitHub ↗</a>
+      <span class="pill"><span>$</span>npm install github:acoyfellow/effect-contracts</span>
+    </div>
+    <div class="parts" style="margin-top:20px">
+      <span class="seg"><span class="on">Edits auth</span><span>Stays inside</span><span>Drops a column</span></span>
+      <span class="tag bad">OVERREACH</span>
+      <span class="tag good">MATCH</span>
+    </div>
+  </div>
+</section>
+
+<section class="rules">
+  <h2><span>08</span>Rules</h2>
+  <ol>
+    <li>Code first. <span>Show the boundary file and the output before any explanation.</span></li>
+    <li>Red means outside. <span>Use it only for a finding, never for decoration or emphasis.</span></li>
+    <li>One weight of emphasis. <span>600 for headings, 500 for a verdict, 400 for everything else.</span></li>
+    <li>No card grids, metric tiles, gradients, or shadows.</li>
+    <li>Every number has a source. <span>Link the bench file or say what was measured.</span></li>
+    <li>The brand page stays out of the main navigation.</li>
+  </ol>
+</section>
+
+<section>
+  <h2><span>09</span>Voice</h2>
+  <div class="voice">
+    <div><b>Write</b><ul>
+      <li>Your agent only touches what you allow.</li>
+      <li>Fails. 2 changes outside the boundary.</li>
+      <li>src/auth/middleware.ts:1 · file is not in writes</li>
+      <li>Caught 300 of 300 violations.</li>
+    </ul></div>
+    <div><b>Do not write</b><ul>
+      <li>Supercharge your AI workflow.</li>
+      <li>Overreach detected in syscall trace layer.</li>
+      <li>Not just a linter, a guardian.</li>
+      <li>Blazing-fast, enterprise-grade.</li>
+    </ul></div>
+  </div>
+</section>
+
+</main>
+</div>
+</body>
+</html>

@@ -525,7 +525,7 @@ export function renderPage({ presets, initialClaims, initialReceipt, bench, live
 <header class="site-head">
   <div class="wrap">
     <a class="brand" href="/">
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor"/></svg>
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 7V1h6M13 1h6v6M19 13v6h-6M7 19H1v-6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="10" r="3.5" fill="currentColor"/></svg>
       effect-contracts
     </a>
     <nav class="site-nav" aria-label="Main">
