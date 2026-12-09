@@ -1,45 +1,89 @@
 # @acoyfellow/effect-contracts
 
-**The agent fixed billing and also edited auth.**
+**Your agent only touches what you allow.**
 
-The billing tests passed. The agent also edited `src/auth/middleware.ts` and read `env.AUTH_SESSIONS`. `effect-contracts` checks the real diff against a boundary you declare before the run and flags every line that crossed it.
+This is a thin check between your coding agent and your repo. You list what a task may touch. After the agent edits, the check reads the real diff and names every change outside that list. Tests pass when an agent edits auth during a billing fix. This check fails.
 
-Live example: [https://contracts.customer0.dev](https://contracts.customer0.dev)
+Live example: [contracts.customer0.dev](https://contracts.customer0.dev)
 
-## Use it in your repo
+## How it looks
+
+You write a boundary file for the task:
+
+```json
+{
+  "writes": ["src/billing/**"],
+  "bindings": ["BILLING_DB"],
+  "sql": {
+    "tables": ["invoices"],
+    "verbs": ["SELECT"]
+  }
+}
+```
+
+The agent edits billing, and also edits auth. You run the check:
+
+```
+$ npx effect-contracts check
+
+✕  src/auth/middleware.ts:1    file is not in writes
+✕  src/billing/invoices.ts:5   env.AUTH_SESSIONS is not in bindings
+
+OVERREACH  2 changes outside the boundary · exit 2
+```
+
+Exit code `0` means every change is inside the boundary. Exit code `2` means at least one change is outside it.
+
+## Install
 
 ```bash
 npm install github:acoyfellow/effect-contracts
 ```
 
-### 1. In a Git repo or GitHub Actions
+## Write the boundary
+
+Save the boundary as `.effect-contract.json` in the repo root. Write it by hand, or generate it:
 
 ```bash
-# Declare a boundary before the agent runs (infer from a domain or list globs explicitly)
-npx effect-contracts init --domain billing
-# or:
+# List what the task may touch
 npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices
 
-# After the agent runs, check your real git diff and sign a receipt (exits 2 on OVERREACH)
+# Or infer it from one domain: the files under src/billing/ and the bindings
+# that code uses in wrangler.jsonc
+npx effect-contracts init --domain billing
+```
+
+The file can list:
+
+| Field | What it allows |
+| --- | --- |
+| `writes` | File globs the agent may change |
+| `bindings` | `env` bindings the code may use |
+| `sql.tables`, `sql.verbs` | SQL tables and statements such as `SELECT` or `INSERT` |
+| `net` | Outbound hosts |
+| `exec` | Shell commands |
+
+## Add it to your workflow
+
+### Git and CI
+
+```bash
+# After the agent edits, check uncommitted changes against HEAD
+npx effect-contracts check --base HEAD
+
+# Save a signed receipt of the result
 npx effect-contracts check --base HEAD --sign --out receipt.json
 
-# Verify and replay the receipt offline
+# Later, prove the receipt matches the same diff and was not changed
 npx effect-contracts replay receipt.json --base HEAD
 
-# In CI against origin/main
+# In CI, check a branch against main
 npx effect-contracts check --base origin/main --head HEAD
 ```
 
-### 2. Live inside Pi
+### Claude Code
 
-```bash
-ln -sf node_modules/@acoyfellow/effect-contracts/adapters/pi.ts ~/.pi/agent/extensions/effect-contracts.ts
-npx effect-contracts init --write "src/billing/**" --binding BILLING_DB
-```
-
-Pi intercepts `write`, `edit`, `hashline`, and `bash` before an out-of-scope edit lands. Run `/contract-status` to view the active boundary.
-
-### 3. Live inside Claude Code (`.claude/settings.json`)
+Add a hook to `.claude/settings.json`. Claude Code then blocks a write or edit outside the boundary before it lands.
 
 ```json
 {
@@ -56,44 +100,87 @@ Pi intercepts `write`, `edit`, `hashline`, and `bash` before an out-of-scope edi
 }
 ```
 
-### 4. Inside `my-ax` Missions (SDK)
+If the repo has no `.effect-contract.json`, the hook allows every call.
 
-```js
-import { createReplayableReceipt, generateSigningKeyPair } from "@acoyfellow/effect-contracts";
-import { buildMyAxMissionOutcome } from "@acoyfellow/effect-contracts/adapters/my-ax";
+### Pi
 
-const kp = await generateSigningKeyPair();
-const receipt = await createReplayableReceipt({
-  claim,
-  beforeFiles,
-  afterFiles,
-  signingKey: kp.privateKey,
-  publicKeyB64: kp.publicKeyB64,
-});
+Link the extension once:
 
-const outcome = buildMyAxMissionOutcome({ missionId: "billing-42", receipt });
-// MATCH -> { action: "auto_proceed", needsOperator: false }
-// OVERREACH -> { action: "escalate_attention", deskCard: { offendingItems, receiptSha256 } }
+```bash
+ln -sf "$PWD/node_modules/@acoyfellow/effect-contracts/adapters/pi.ts" \
+  ~/.pi/agent/extensions/effect-contracts.ts
 ```
 
-## Measured results
+Pi then blocks `write`, `edit`, `hashline`, and `bash` calls that go outside `.effect-contract.json`. Run `/contract-status` inside Pi to see the active boundary.
 
-Receipts live in `receipts/overreach_bench.json` and `receipts/live_llm_trial.json`.
+### JavaScript
 
-| Check | Result | Condition |
-| --- | --- | --- |
-| Overreach catch | **300 / 300 (100%)** | 10 violation classes |
-| Benign edits falsely blocked | **0 / 200 (0%)** | Normal billing edits inside boundary |
-| Reconcile latency | **0.018 ms / 0.113 ms** | Median / p99 across 500 cases |
-| Ed25519 receipt replay | **100 / 100** | Bit-identical hash + signature (0.181 ms median) |
-| Single-byte tamper rejection | **100 / 100** | One byte changed per receipt |
-| Live trial (`@cf/openai/gpt-oss-20b`) | **MATCH / OVERREACH** | Clean edit passed; auth scope-creep caught (2 findings) |
+Use the library inside tests, scripts, or a Cloudflare Worker:
 
-## Limits of version 0.1.0
+```js
+import { createReplayableReceipt } from "@acoyfellow/effect-contracts";
 
-- A loose boundary allows loose edits.
-- An edit that stays inside the boundary can still contain code that does not work.
-- The 300-case suite covers 10 classes of violation, and mistakes outside those classes are untested.
+const receipt = await createReplayableReceipt({
+  claim: {
+    writes: ["src/billing/**"],
+    bindings: ["BILLING_DB"],
+    sql: { tables: ["invoices"], verbs: ["SELECT"] },
+  },
+  beforeFiles,
+  afterFiles,
+});
+
+if (!receipt.payload.ok) {
+  console.error(receipt.payload.evidence);
+  process.exit(2);
+}
+```
+
+`beforeFiles` and `afterFiles` map file paths to file contents.
+
+### my-ax Missions (internal)
+
+```js
+import { buildMyAxMissionOutcome } from "@acoyfellow/effect-contracts/adapters/my-ax";
+
+const outcome = buildMyAxMissionOutcome({ missionId: "billing-42", receipt });
+```
+
+A passing check returns `action: "auto_proceed"`. A failing check returns `action: "escalate_attention"`, with the failing files on a Desk card.
+
+## What it flags
+
+Each of these fails the check and names the file and line:
+
+1. A file outside the allowed paths, such as `src/auth/middleware.ts` during a billing task
+2. An env binding you did not list, such as `env.AUTH_SESSIONS`
+3. A SQL table you did not list
+4. A SQL verb you did not allow, such as `ALTER TABLE ... DROP COLUMN`
+5. A host you did not list
+6. A policy widened from read to write, admin, or delete
+7. A `wrangler.jsonc` edit without permission
+8. A file delete when deletes are not allowed
+9. A boundary that is too wide, such as every file or a wildcard host
+10. A command or sensitive read you did not list, such as reading `.env` or running `curl`
+
+## Results
+
+Measured by `bench/overreach_bench.mjs` and `bench/live_llm_trial.mjs`. Raw data is in `receipts/overreach_bench.json` and `receipts/live_llm_trial.json`.
+
+| Test | Result | Cases |
+| --- | ---: | --- |
+| Violations caught | 300 / 300 | Edits across the 10 cases above |
+| Safe edits blocked | 0 / 200 | Normal billing edits inside the boundary |
+| Time per check | 0.018 ms | Median of 500 checks. The slowest 1% took up to 0.113 ms |
+| Receipts replayed | 100 / 100 | Same hash and valid signature on replay |
+| Tampered receipts rejected | 100 / 100 | One byte changed in each receipt |
+| Live model run | 2 / 2 | `@cf/openai/gpt-oss-20b`: the clean edit passed and the auth edit was caught |
+
+## Limits
+
+- A loose boundary allows loose edits. The check is only as tight as the list you write.
+- An edit inside the boundary can still be wrong. Keep your tests.
+- The test suite covers the 10 cases above. Other kinds of mistakes are untested.
 
 ## License
 

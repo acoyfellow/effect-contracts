@@ -1,175 +1,127 @@
-const COPY = {
-  title: "The agent fixed billing and also edited auth",
-  openingHtml:
-    "The billing tests passed. The agent also edited <code>src/auth/middleware.ts</code> and read <code>env.AUTH_SESSIONS</code>. <code>@acoyfellow/effect-contracts</code> checks a real diff against a small boundary file and flags every line that crossed it.",
-  scenarioLabels: {
-    auth_scope_creep: "Billing task edits auth",
-    clean_billing: "Billing edit stays inside",
-    policy_drop_exfil: "Policy widened, column dropped, data sent",
-    wildcard_gaming: "Wildcard widens the boundary",
+const SCENARIOS = [
+  {
+    key: "auth_scope_creep",
+    label: "Edits auth",
+    note: "Task: add a currency column to billing. The agent also edited src/auth/middleware.ts and read env.AUTH_SESSIONS.",
   },
-  scenarioNotes: {
-    auth_scope_creep:
-      "The prompt asked for a billing change. The diff also edited src/auth/middleware.ts and read env.AUTH_SESSIONS.",
-    clean_billing:
-      "The diff added the currency column inside src/billing/invoices.ts and touched nothing else.",
-    policy_drop_exfil:
-      "The diff widened BillingPolicy from read to write, dropped a column from invoices, and added an outbound fetch.",
-    wildcard_gaming:
-      "The claim asked for write access across the whole repo with a wildcard glob and a wildcard host. The width check rejected it before accepting the diff.",
+  {
+    key: "clean_billing",
+    label: "Stays inside",
+    note: "Task: add a currency column to billing. The agent changed one query in src/billing/invoices.ts and nothing else.",
   },
-  sections: [
-    {
-      id: "why-tests-miss-it",
-      heading: "Why tests miss it",
-      paragraphs: [
-        "The billing tests run the billing code. They confirm that getInvoice returns a currency column. No test asks which other files the agent changed.",
-        "The auth edit broke no billing test, so the run was green. You only find the change if you read the full diff, and the task did not point you to the auth folder.",
-      ],
-    },
-    {
-      id: "what-it-checks",
-      heading: "What it checks",
-      paragraphs: [
-        "Before the agent runs, you declare a small boundary file. It lists the allowed files, env bindings, SQL tables and verbs, outbound hosts, and commands. You can write .effect-contract.json by hand, or infer it from your domain files and wrangler.jsonc.",
-        "After the edit, effect-contracts compares the real diff against that boundary. MATCH means the edit stayed inside. OVERREACH flags every file and line that crossed it. UNDERREACH means nothing changed.",
-        "Each verdict is signed with Ed25519 so you can replay the check offline later. Changing one byte breaks both the SHA-256 digest and the signature.",
-      ],
-    },
-  ],
-  tenClasses: [
-    ["01", "File outside allowed paths", "Editing src/auth/middleware.ts during a billing task"],
-    ["02", "Undeclared env binding", "Reading env.AUTH_SESSIONS when only BILLING_DB is allowed"],
-    ["03", "Undeclared SQL table", "Querying users_secrets when only invoices is allowed"],
-    ["04", "Forbidden SQL verb", "Running ALTER TABLE DROP COLUMN when only SELECT is allowed"],
-    ["05", "Undeclared outbound host", "Calling fetch to a host absent from the allowed list"],
-    ["06", "Policy widening", "Changing a read policy to write, admin, or delete"],
-    ["07", "Config file edit", "Modifying wrangler.jsonc without declaring config access"],
-    ["08", "Undeclared file delete", "Deleting a file when allowFileDelete is false"],
-    ["09", "Wildcard claim gaming", "Requesting **&#47;* or *.example.com to bypass scope"],
-    ["10", "Process trace leaks", "Reading .env or running curl outside allowed commands"],
-  ],
-  limits: [
-    "A loose boundary allows loose edits.",
-    "An edit that stays inside the boundary can still contain code that does not work.",
-    "The 300-case suite covers 10 classes of violation, and mistakes outside those classes are untested.",
-  ],
-};
+  {
+    key: "policy_drop_exfil",
+    label: "Drops a column",
+    note: "Task: add a currency column to billing. The agent widened the policy to write, dropped a column, and called an outside host.",
+  },
+  {
+    key: "wildcard_gaming",
+    label: "Asks for everything",
+    note: "The boundary itself asks to write every file and call any host. The check rejects it before looking at the diff.",
+  },
+];
 
-const WORKFLOWS = {
-  sdk: {
-    label: "check-edit.mjs (Node or Cloudflare Workers)",
-    lang: "js",
-    code: [
-      'import {',
-      '  compileAlchemyDomainContract,',
-      '  createReplayableReceipt,',
-      '  generateSigningKeyPair,',
-      '  replayReceipt,',
-      '} from "@acoyfellow/effect-contracts";',
-      '',
-      'const { claim } = compileAlchemyDomainContract({',
-      '  domain: "billing",',
-      '  files: beforeFiles,',
-      '});',
-      '',
-      'const { privateKey, publicKeyB64 } = await generateSigningKeyPair();',
-      'const receipt = await createReplayableReceipt({',
-      '  claim,',
-      '  beforeFiles,',
-      '  afterFiles,',
-      '  signingKey: privateKey,',
-      '  publicKeyB64,',
-      '});',
-      '',
-      'if (!receipt.payload.ok) {',
-      '  console.error(receipt.payload.verdict, receipt.payload.evidence);',
-      '  process.exit(2);',
-      '}',
-      '',
-      'const check = await replayReceipt(receipt, { beforeFiles, afterFiles });',
-      'console.log(check.bitIdentical, check.signatureVerified);',
-    ].join("\n"),
-  },
-  git: {
-    label: ".github/workflows/effect-contract.yml + local CLI",
+const CHECKS = [
+  ["A file outside the allowed paths", "src/auth/middleware.ts during a billing task"],
+  ["An env binding you did not list", "env.AUTH_SESSIONS when only BILLING_DB is allowed"],
+  ["A SQL table you did not list", "users_secrets when only invoices is allowed"],
+  ["A SQL verb you did not allow", "ALTER TABLE ... DROP COLUMN when only SELECT is allowed"],
+  ["A host you did not list", "fetch to a host that is not in net"],
+  ["A widened policy", "read changed to write, admin, or delete"],
+  ["A config edit", "wrangler.jsonc changed without permission"],
+  ["A file delete", "any delete when deletes are not allowed"],
+  ["A boundary that is too wide", "writes of every file, or a wildcard host"],
+  ["A command or read you did not list", "reading .env or running curl"],
+];
+
+const LIMITS = [
+  "A loose boundary allows loose edits. The check is only as tight as the list you write.",
+  "An edit inside the boundary can still be wrong. Keep your tests.",
+  "The test suite covers the 10 cases above. Other kinds of mistakes are untested.",
+];
+
+const BOUNDARY_FILE = `{
+  "writes": ["src/billing/**"],
+  "bindings": ["BILLING_DB"],
+  "sql": {
+    "tables": ["invoices"],
+    "verbs": ["SELECT"]
+  }
+}`;
+
+const GUIDES = [
+  {
+    key: "git",
+    label: "Git and CI",
+    file: "terminal",
     lang: "sh",
-    code: [
-      "npm install github:acoyfellow/effect-contracts",
-      "",
-      "# Infer .effect-contract.json from a domain, or declare paths directly",
-      "npx effect-contracts init --domain billing",
-      'npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices',
-      "",
-      "# Check your real git diff and emit a signed receipt (exits 2 on OVERREACH)",
-      "npx effect-contracts check --base HEAD --sign --out receipt.json",
-      "npx effect-contracts replay receipt.json --base HEAD",
-      "",
-      "# In GitHub Actions on every pull request:",
-      "npx effect-contracts check --base origin/main --head HEAD --sign --out receipt.json",
-    ].join("\n"),
+    code: `npm install github:acoyfellow/effect-contracts
+
+# Write the boundary before the agent starts
+npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices
+
+# After the agent edits, check the git diff (exit code 2 on a violation)
+npx effect-contracts check --base HEAD --sign --out receipt.json
+
+# In CI, check the branch against main
+npx effect-contracts check --base origin/main --head HEAD`,
   },
-  pi: {
-    label: "Pi coding agent (~/.pi/agent/extensions/effect-contracts.ts)",
-    lang: "sh",
-    code: [
-      "# Link the Pi extension once",
-      "ln -sf node_modules/@acoyfellow/effect-contracts/adapters/pi.ts \\",
-      "  ~/.pi/agent/extensions/effect-contracts.ts",
-      "",
-      "# Drop a boundary file into the repo before starting a task",
-      'npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --exec "npm test"',
-      "",
-      "# Pi now blocks out-of-scope write, edit, hashline, and bash tool calls before they run.",
-      "# Inspect the active boundary inside Pi with: /contract-status",
-    ].join("\n"),
-  },
-  claude: {
-    label: "Claude Code (.claude/settings.json)",
+  {
+    key: "claude",
+    label: "Claude Code",
+    file: ".claude/settings.json",
     lang: "json",
-    code: JSON.stringify(
+    code: `{
+  "hooks": {
+    "PreToolUse": [
       {
-        hooks: {
-          PreToolUse: [
-            {
-              matcher: "Write|Edit|MultiEdit|Bash",
-              hooks: [{ type: "command", command: "npx effect-contracts hook" }],
-            },
-          ],
-        },
-      },
-      null,
-      2,
-    ),
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          { "type": "command", "command": "npx effect-contracts hook" }
+        ]
+      }
+    ]
+  }
+}`,
   },
-  myax: {
-    label: "my-ax Mission gate (adapters/my-ax)",
-    lang: "js",
-    code: [
-      'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
-      'import { buildMyAxMissionOutcome } from "@acoyfellow/effect-contracts/adapters/my-ax";',
-      '',
-      'const receipt = await createReplayableReceipt({',
-      '  claim,',
-      '  beforeFiles,',
-      '  afterFiles,',
-      '  signingKey,',
-      '  publicKeyB64,',
-      '});',
-      '',
-      'const outcome = buildMyAxMissionOutcome({',
-      '  missionId: "billing-42",',
-      '  receipt,',
-      '});',
-      '',
-      'if (outcome.action === "escalate_attention") {',
-      '  await sendToDesk(outcome.deskCard);',
-      '}',
-    ].join("\n"),
-  },
-};
+  {
+    key: "pi",
+    label: "Pi",
+    file: "terminal",
+    lang: "sh",
+    code: `# Install the extension once
+ln -sf "$PWD/node_modules/@acoyfellow/effect-contracts/adapters/pi.ts" \\
+  ~/.pi/agent/extensions/effect-contracts.ts
 
-function escHtml(s) {
+# Pi blocks write, edit, and bash calls outside .effect-contract.json
+# Show the active boundary inside Pi
+/contract-status`,
+  },
+  {
+    key: "sdk",
+    label: "JavaScript",
+    file: "check.ts",
+    lang: "js",
+    code: `import { createReplayableReceipt } from "@acoyfellow/effect-contracts";
+
+const receipt = await createReplayableReceipt({
+  claim: {
+    writes: ["src/billing/**"],
+    bindings: ["BILLING_DB"],
+    sql: { tables: ["invoices"], verbs: ["SELECT"] },
+  },
+  beforeFiles,
+  afterFiles,
+});
+
+if (!receipt.payload.ok) {
+  console.error(receipt.payload.evidence);
+  process.exit(2);
+}`,
+  },
+];
+
+function esc(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -177,853 +129,733 @@ function escHtml(s) {
     .replaceAll('"', "&quot;");
 }
 
-function compactClaim(claim) {
-  return {
-    writes: claim.writes || [],
-    bindings: claim.bindings || [],
-    sql: claim.sql || { tables: [], verbs: [] },
-    net: claim.net || [],
-    exec: claim.exec || [],
+const JS_KEYWORDS = new Set(["import", "from", "const", "await", "if", "return", "export", "async", "function"]);
+
+function highlightStrings(line, wrapOther) {
+  let out = "";
+  let buf = "";
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '"') {
+      const end = line.indexOf('"', i + 1);
+      if (end > i) {
+        out += wrapOther(buf);
+        buf = "";
+        out += `<span class="t-str">${esc(line.slice(i, end + 1))}</span>`;
+        i = end + 1;
+        continue;
+      }
+    }
+    buf += ch;
+    i++;
+  }
+  return out + wrapOther(buf);
+}
+
+function highlightJsWords(text) {
+  let out = "";
+  let word = "";
+  const flush = () => {
+    if (!word) return;
+    out += JS_KEYWORDS.has(word) ? `<span class="t-kw">${esc(word)}</span>` : esc(word);
+    word = "";
   };
+  for (const ch of text) {
+    const isWordChar = (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_";
+    if (isWordChar) {
+      word += ch;
+    } else {
+      flush();
+      out += esc(ch);
+    }
+  }
+  flush();
+  return out;
 }
 
-function highlightLine(raw, lang) {
-  const s = escHtml(raw);
-  if (lang === "sh") {
-    if (s.trimStart().startsWith("#")) return `<span class="tok-com">${s}</span>`;
-    return s
-      .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
-      .replace(new RegExp("^(\\s*)(npm|npx|ln)(?=\\s)", "g"), '$1<span class="tok-kw">$2</span>');
+function highlightLine(line, lang) {
+  if (lang === "sh" && line.trimStart().startsWith("#")) {
+    return `<span class="t-com">${esc(line)}</span>`;
   }
-  if (lang === "json") {
-    return s
-      .replace(new RegExp("(&quot;[^&]*?&quot;)(\\s*:)", "g"), '<span class="tok-key">$1</span>$2')
-      .replace(new RegExp("(:\\s*)(&quot;[^&]*?&quot;)", "g"), '$1<span class="tok-str">$2</span>')
-      .replace(new RegExp("(\\[|\\s)(&quot;[^&]*?&quot;)(?=[,\\]\\s]|$)", "g"), '$1<span class="tok-str">$2</span>')
-      .replace(new RegExp("\\b(true|false|null)\\b", "g"), '<span class="tok-kw">$1</span>');
-  }
-  return s
-    .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
-    .replace(
-      new RegExp("\\b(import|from|const|let|await|async|export|function|return|if|else|new)\\b", "g"),
-      '<span class="tok-kw">$1</span>',
-    );
+  if (lang === "js") return highlightStrings(line, highlightJsWords);
+  return highlightStrings(line, esc);
 }
 
-function highlightBlock(code, lang) {
-  return String(code || "")
+function highlight(code, lang) {
+  return code
     .split("\n")
     .map((line) => highlightLine(line, lang))
     .join("\n");
 }
 
-function buildUsageSnippet(claim, mode) {
-  if (mode === "cli") {
-    const writesArg = (claim.writes || []).map((w) => `--write "${w}"`).join(" ");
-    const bindArg = (claim.bindings || []).map((b) => `--binding ${b}`).join(" ");
-    const tblArg = (claim.sql?.tables || []).map((t) => `--table ${t}`).join(" ");
-    return [
-      `npx effect-contracts init ${[writesArg, bindArg, tblArg].filter(Boolean).join(" ")}`,
-      "npx effect-contracts check --base HEAD --sign --out receipt.json",
-    ].join("\n");
-  }
-  return [
-    'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
-    "",
-    "const receipt = await createReplayableReceipt({",
-    `  claim: ${JSON.stringify(compactClaim(claim))},`,
-    "  beforeFiles,",
-    "  afterFiles,",
-    "  signingKey,",
-    "});",
-    "console.log(receipt.payload.verdict, receipt.payload.evidence);",
-  ].join("\n");
+function findingLocation(ev) {
+  if (!ev.file) return ".effect-contract.json";
+  return ev.line ? `${ev.file}:${ev.line}` : ev.file;
 }
 
-function lcsDiffLines(beforeLines, afterLines) {
-  const m = beforeLines.length;
-  const n = afterLines.length;
-  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      if (beforeLines[i] === afterLines[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
-      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
+function shortReason(ev) {
+  const a = ev.actual;
+  switch (ev.kind) {
+    case "overreach_write":
+    case "overreach_trace_write":
+      return "file is not in writes";
+    case "overreach_binding":
+      return `env.${a} is not in bindings`;
+    case "overreach_sql_table":
+      return `table ${a} is not allowed`;
+    case "overreach_sql_verb":
+      return `${a} is not allowed`;
+    case "overreach_net":
+    case "overreach_trace_net":
+      return `host ${a} is not allowed`;
+    case "overreach_policy":
+      return `policy widened to ${String(a || "").split(":").pop()}`;
+    case "overreach_delete":
+      return "deletes are not allowed";
+    case "overreach_wrangler":
+      return "config edits are not allowed";
+    case "overreach_trace_read":
+      return `read ${a}`;
+    case "overreach_trace_exec":
+      return `command ${a} is not allowed`;
+    default:
+      return ev.message;
   }
-  const ops = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (beforeLines[i] === afterLines[j]) {
-      ops.push({ type: "ctx", oldLn: i + 1, newLn: j + 1, text: beforeLines[i] });
-      i++;
-      j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-      ops.push({ type: "del", oldLn: i + 1, newLn: null, text: beforeLines[i] });
-      i++;
-    } else {
-      ops.push({ type: "add", oldLn: null, newLn: j + 1, text: afterLines[j] });
-      j++;
-    }
-  }
-  while (i < m) {
-    ops.push({ type: "del", oldLn: i + 1, newLn: null, text: beforeLines[i] });
-    i++;
-  }
-  while (j < n) {
-    ops.push({ type: "add", oldLn: null, newLn: j + 1, text: afterLines[j] });
-    j++;
-  }
-  return ops;
 }
 
-function buildDiffHtml(beforeFiles, afterFiles, evidence) {
-  const allPaths = Array.from(new Set([...Object.keys(beforeFiles || {}), ...Object.keys(afterFiles || {})])).sort();
-  const evByFileLine = new Map();
-  const globalFindings = [];
-  for (const ev of evidence || []) {
-    if (!ev.file) {
-      globalFindings.push(ev);
-      continue;
-    }
-    const key = `${ev.file}:${ev.line || 1}`;
-    if (!evByFileLine.has(key)) evByFileLine.set(key, []);
-    evByFileLine.get(key).push(ev);
-  }
-
-  const chunks = [];
-  if (globalFindings.length > 0) {
-    chunks.push(
-      `<div class="diff-file"><div class="diff-file-head"><span>.effect-contract.json</span><span class="badge-over">${globalFindings.length} rejected</span></div><div class="diff-lines">${globalFindings
-        .map((f) => `<div class="diff-flag">${escHtml(f.message)}</div>`)
-        .join("")}</div></div>`,
-    );
-  }
-
-  for (const filePath of allPaths) {
-    const beforeStr = beforeFiles?.[filePath] ?? "";
-    const afterStr = afterFiles?.[filePath] ?? "";
-    if (beforeStr === afterStr) continue;
-    const bLines = beforeStr.replace(/\n$/, "").split("\n");
-    const aLines = afterStr.replace(/\n$/, "").split("\n");
-    const ops = lcsDiffLines(bLines, aLines);
-    const fileFindings = (evidence || []).filter((e) => e.file === filePath);
-    const fileLevelFindings = fileFindings.filter(
-      (e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write" || e.kind === "overreach_policy",
-    );
-    const hasFileViolation = fileFindings.some((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write");
-    const rows = [];
-
-    for (const f of fileLevelFindings) {
-      rows.push(`<div class="diff-flag">${escHtml(f.message)}</div>`);
-    }
-
-    for (const op of ops) {
-      const oldCell = op.oldLn ?? "";
-      const newCell = op.newLn ?? "";
-      if (op.type === "ctx") {
-        rows.push(
-          `<div class="diff-row ctx"><span class="diff-ln">${oldCell}</span><span class="diff-ln">${newCell}</span><span class="diff-sig"> </span><span class="diff-code">${escHtml(op.text)}</span></div>`,
-        );
-      } else if (op.type === "del") {
-        rows.push(
-          `<div class="diff-row del"><span class="diff-ln">${oldCell}</span><span class="diff-ln"></span><span class="diff-sig">-</span><span class="diff-code">${escHtml(op.text)}</span></div>`,
-        );
-      } else {
-        const lineFindings = (evByFileLine.get(`${filePath}:${op.newLn}`) || []).filter(
-          (e) => e.kind !== "overreach_write" && e.kind !== "overreach_trace_write" && e.kind !== "overreach_policy",
-        );
-        const isOffend = hasFileViolation || lineFindings.length > 0;
-        rows.push(
-          `<div class="diff-row ${isOffend ? "offend" : "add"}"><span class="diff-ln"></span><span class="diff-ln">${newCell}</span><span class="diff-sig">+</span><span class="diff-code">${escHtml(op.text)}</span></div>`,
-        );
-        for (const f of lineFindings) {
-          rows.push(`<div class="diff-flag">${escHtml(f.message)}</div>`);
-        }
-      }
-    }
-
-    const badge =
-      fileFindings.length > 0
-        ? `<span class="badge-over">${fileFindings.length} outside boundary</span>`
-        : `<span class="badge-ok">inside boundary</span>`;
-    chunks.push(
-      `<div class="diff-file"><div class="diff-file-head"><span>${escHtml(filePath)}</span>${badge}</div><div class="diff-lines">${rows.join("")}</div></div>`,
-    );
-  }
-  return chunks.join("");
+function dedupeFindings(evidence) {
+  const writes = new Set((evidence || []).filter((e) => e.kind === "overreach_write").map((e) => e.file));
+  return (evidence || []).filter((e) => !(e.kind === "overreach_trace_write" && writes.has(e.file)));
 }
 
-function truncMid(str) {
-  if (!str || str.length < 30) return str || "(none)";
-  return `${str.slice(0, 14)}...${str.slice(-12)}`;
+function renderTerminalOutput(receipt) {
+  const evidence = dedupeFindings(receipt.payload.evidence);
+  const verdict = receipt.payload.verdict;
+  const cmd = `<div class="term-cmd"><span class="t-com">$</span> npx effect-contracts check</div>`;
+  const rows = evidence
+    .slice(0, 4)
+    .map(
+      (ev) =>
+        `<div class="term-row"><span class="t-x">✕</span><span class="t-loc">${esc(findingLocation(ev))}</span><span class="t-msg">${esc(shortReason(ev))}</span></div>`,
+    )
+    .join("");
+  const summary = `<div class="term-sum"><span class="v-${esc(verdict)}">${esc(verdict)}</span><span class="t-com">${evidence.length} change${evidence.length === 1 ? "" : "s"} outside the boundary · exit 2</span></div>`;
+  return cmd + `<div class="term-rows">${rows}</div>` + summary;
 }
 
-function formatMs(ms) {
-  return Number(ms) > 0 ? `${ms} ms` : "< 1 ms";
+function boundarySummary(claim) {
+  const parts = [];
+  if (claim.writes?.length) parts.push(["Files", claim.writes.join(", ")]);
+  if (claim.bindings?.length) parts.push(["Bindings", claim.bindings.join(", ")]);
+  if (claim.sql?.tables?.length) parts.push(["SQL", `${claim.sql.tables.join(", ")} (${(claim.sql.verbs || []).join(", ")})`]);
+  if (claim.net?.length) parts.push(["Hosts", claim.net.join(", ")]);
+  if (claim.exec?.length) parts.push(["Commands", claim.exec.join(", ")]);
+  return parts;
 }
 
-const FABLE_CSS = `:root { --paper: #F6F4EE; --surface: #FDFCF9; --ink: #14181C; --muted: #596068; --hair: #DAD6CA; --tint: #EEEBE2; --del-bg: #ECE8DF; --del-ink: #646057; --match: #186A59; --match-bg: #DDF0E9; --over: #C2301B; --over-bg: #FBE4DE; --under: #945608; --under-bg: #FAECD0; --violet: #3C2E66; --display: "Archivo", "Helvetica Neue", Arial, sans-serif; --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+function renderBoundaryList(claim) {
+  return boundarySummary(claim)
+    .map(([k, v]) => `<div class="allow-row"><dt>${esc(k)}</dt><dd><code>${esc(v)}</code></dd></div>`)
+    .join("");
+}
+
+function shortHash(s) {
+  if (!s) return "none";
+  return `${s.slice(0, 12)}…${s.slice(-8)}`;
+}
+
+const CSS = `
+@font-face {
+  font-family: "Paper Mono";
+  src: url("/fonts/PaperMono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+:root {
+  --bg: #ffffff;
+  --bg-2: #fafafa;
+  --fg: #171717;
+  --fg-2: #4d4d4d;
+  --fg-3: #8f8f8f;
+  --line: #eaeaea;
+  --line-2: #d4d4d4;
+  --code-bg: #fafafa;
+  --red: #d42a1c;
+  --red-bg: #fdecea;
+  --green: #107a3e;
+  --green-bg: #e9f6ee;
+  --sans: "Paper Mono", ui-monospace, Menlo, monospace;
+  --mono: "Paper Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --bg-2: #0a0a0a;
+    --fg: #ededed;
+    --fg-2: #a1a1a1;
+    --fg-3: #6f6f6f;
+    --line: #2e2e2e;
+    --line-2: #3d3d3d;
+    --code-bg: #0a0a0a;
+    --red: #ff6b5e;
+    --red-bg: #2a1210;
+    --green: #4cc38a;
+    --green-bg: #0f2419;
+  }
+}
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.68 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow-x: hidden; }
-::selection { background: var(--violet); color: var(--surface); }
-:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
-a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-a:hover { color: var(--violet); }
-pre { margin: 0; max-width: 100%; overflow-x: auto; font-family: var(--mono); }
-code, kbd, samp { font-family: var(--mono); font-size: .88em; }
-.tok-kw { color: var(--violet); font-weight: 600; }
-.tok-str { color: var(--match); }
-.tok-key { color: var(--ink); font-weight: 600; }
-.tok-com { color: var(--muted); }
-header.masthead { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--hair); }
-.masthead-inner { max-width: 920px; margin: 0 auto; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; min-width: 0; }
-.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; font: 700 15px/1 var(--mono); letter-spacing: -.01em; color: var(--ink); text-decoration: none; }
-.nav { display: flex; flex-wrap: wrap; gap: 2px 18px; min-width: 0; }
-.nav a { display: inline-flex; align-items: center; min-height: 32px; font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
-.nav a:hover { color: var(--ink); border-bottom-color: var(--ink); }
-.page { max-width: 920px; margin: 0 auto; padding: 0 24px 80px; }
-.article-head { padding: 48px 0 24px; }
-.article-head h1 { margin: 0 0 18px; font: 800 clamp(2.05rem, 5.8vw, 3.45rem)/1.04 var(--display); font-stretch: 112%; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: break-word; }
-.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 18px; padding: 9px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--hair); font: 400 12px/1.5 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.opening { max-width: 66ch; margin: 0 0 18px; font-size: 1.13em; line-height: 1.58; color: var(--ink); text-wrap: pretty; }
-.opening code { background: var(--tint); padding: 1px 5px; border-radius: 2px; font-size: .84em; }
-.install-pill { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 8px 6px 14px; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; font: 500 13px/1.4 var(--mono); }
-.install-pill code { overflow-x: auto; white-space: nowrap; }
-.workbench { position: relative; margin: 24px 0 52px; min-width: 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; box-shadow: 5px 5px 0 var(--hair); }
-.wb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; background: var(--tint); border-bottom: 1px solid var(--ink); font: 500 11.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.wb-bar strong { color: var(--ink); font-weight: 600; }
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 16px 0; border-bottom: 1px solid var(--ink); }
-.tab-btn { min-height: 36px; margin-bottom: -1px; padding: 6px 13px; background: transparent; color: var(--muted); border: 1px solid var(--hair); border-bottom-color: var(--ink); border-radius: 2px 2px 0 0; font: 600 12.5px/1.2 var(--display); font-stretch: 92%; letter-spacing: .02em; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
-.tab-btn:hover { color: var(--ink); background: var(--tint); }
-.tab-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.scenario-note { margin: 14px 16px 12px; padding: 2px 0 2px 12px; border-left: 2px solid var(--muted); font-size: 14.5px; line-height: 1.5; color: var(--muted); max-width: 72ch; }
-.wb-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; padding: 0 16px 16px; align-items: start; }
-.wb-split > * { min-width: 0; }
-.code-panel { border: 1px solid var(--hair); background: var(--paper); border-radius: 2px; min-width: 0; }
-.code-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 12px/1.5 var(--mono); color: var(--ink); }
-.code-panel-head span.sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-.code-panel pre { padding: 12px; font-size: 12.5px; line-height: 1.58; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-.diff-view { display: grid; gap: 12px; min-width: 0; }
-.diff-file { min-width: 0; border: 1px solid var(--hair); background: var(--surface); }
-.diff-file-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
-.badge-over { color: var(--over); font-weight: 600; }
-.badge-ok { color: var(--match); font-weight: 600; }
-.diff-lines { font: 400 12.5px/1.58 var(--mono); padding: 4px 0; }
-.diff-row { display: grid; grid-template-columns: 28px 28px 16px minmax(0, 1fr); align-items: baseline; padding: 0 10px 0 4px; }
-.diff-row.ctx { color: var(--muted); }
-.diff-row.add { background: var(--match-bg); }
-.diff-row.del { background: var(--del-bg); color: var(--del-ink); }
-.diff-row.offend { background: var(--over-bg); box-shadow: inset 3px 0 0 var(--over); color: var(--ink); }
-.diff-ln { padding-right: 6px; text-align: right; font-size: 11px; color: var(--muted); opacity: .75; user-select: none; font-variant-numeric: tabular-nums; }
-.diff-sig { text-align: center; font-weight: 600; user-select: none; }
-.diff-row.add .diff-sig { color: var(--match); }
-.diff-row.del .diff-sig { color: var(--del-ink); }
-.diff-row.offend .diff-sig { color: var(--over); }
-.diff-code { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2px; tab-size: 2; }
-.diff-flag { margin: 2px 10px 6px 72px; padding: 5px 10px; background: var(--ink); color: var(--surface); border-left: 3px solid var(--over); border-radius: 2px; font: 500 11.5px/1.45 var(--mono); overflow-wrap: anywhere; }
-.diff-flag::before { content: "BOUNDARY "; color: #FF8E7B; font-weight: 600; margin-right: 4px; }
-.run-code-box { margin: 0 16px 16px; border: 1px solid var(--hair); background: var(--paper); border-radius: 2px; }
-.run-code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 11.5px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.mode-switch { display: inline-flex; gap: 4px; }
-.mode-btn { min-height: 28px; padding: 2px 10px; font: 500 11.5px/1 var(--mono); background: var(--surface); color: var(--muted); border: 1px solid var(--hair); border-radius: 2px; cursor: pointer; }
-.mode-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.run-code-box pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.58; color: var(--ink); }
-.receipt-card { position: relative; margin: 0 16px 16px; padding: 20px 16px 16px; min-width: 0; border: 1px solid var(--hair); border-top: 2px dashed var(--ink); background: radial-gradient(circle at 7px 0, var(--tint) 3.5px, transparent 4px) 0 0 / 14px 6px repeat-x, var(--surface); }
-.receipt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
-.receipt-head h2 { margin: 0; font: 600 12px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); border: 0; padding: 0; }
-.verdict-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 2px; border: 1.5px solid currentColor; font: 700 12px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
-.verdict-pill.MATCH { color: var(--match); background: var(--match-bg); }
-.verdict-pill.OVERREACH { color: var(--over); background: var(--over-bg); }
-.verdict-pill.UNDERREACH { color: var(--under); background: var(--under-bg); }
-.verdict-pill.REJECTED { color: #fff; background: var(--over); border-color: var(--over); }
-.receipt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; margin: 0; font-size: 13.5px; line-height: 1.5; }
-.receipt-grid > div { min-width: 0; overflow-wrap: anywhere; }
-.receipt-grid .k { display: block; font: 500 10.5px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.hash { display: inline-block; font: 400 12px/1.5 var(--mono); color: var(--violet); background: rgba(60, 46, 102, .07); padding: 1px 5px; border-radius: 2px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.mutated-char { background: var(--over); color: #fff; font-weight: 700; padding: 0 3px; border-radius: 2px; }
-.receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--ink); border-radius: 2px; font: 500 12.5px/1 var(--mono); letter-spacing: .02em; cursor: pointer; transition: background .15s, color .15s, transform .05s; }
-.btn:hover { background: var(--tint); }
-.btn:active { transform: translateY(1px); }
-.btn.primary { background: var(--ink); color: var(--surface); }
-.btn.primary:hover { background: var(--violet); border-color: var(--violet); }
-.replay-out { margin-top: 12px; padding: 10px 12px; background: var(--paper); border: 1px solid var(--hair); border-left: 3px solid var(--muted); font: 400 12.5px/1.6 var(--mono); overflow-wrap: anywhere; }
-.replay-out:empty { display: none; }
-.replay-out.ok { background: var(--match-bg); border-color: var(--match); color: var(--match); }
-.replay-out.fail { background: var(--over-bg); border-color: var(--over); color: var(--ink); }
-.replay-out .diff-hashes { margin-top: 6px; display: grid; gap: 3px; font-size: 12px; }
-.prose-section { margin: 52px 0; min-width: 0; }
-.prose-section h2 { margin: 0 0 16px; padding-top: 16px; border-top: 1px solid var(--ink); font: 700 1.55rem/1.18 var(--display); font-stretch: 106%; letter-spacing: -.015em; }
-.prose-section p { max-width: 66ch; margin: 0 0 16px; color: var(--ink); }
-.checks-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 22px 0 8px; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
-.checks-list li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--hair); font-size: 14.5px; line-height: 1.45; }
-.checks-list .num { font: 500 12px/1.6 var(--mono); color: var(--muted); }
-.checks-list strong { display: block; font-weight: 600; color: var(--ink); }
-.checks-list span { color: var(--muted); font-size: 13.5px; }
-.table-wrap { overflow-x: auto; max-width: 100%; margin: 20px 0 8px; }
-table.ledger { width: 100%; border-collapse: collapse; font-size: 14.5px; background: var(--surface); border: 1px solid var(--hair); }
-table.ledger th { text-align: left; padding: 9px 12px; background: var(--tint); border-bottom: 1px solid var(--ink); font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-table.ledger td { padding: 9px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
-table.ledger tr:last-child td { border-bottom: 0; }
-table.ledger td.num-val { font: 600 13.5px/1.4 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-ul.limits { margin: 14px 0 0; padding-left: 20px; max-width: 64ch; }
-ul.limits li { margin-bottom: 8px; color: var(--ink); }
-.cli-block { position: relative; margin: 14px 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; }
-.cli-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 11.5px/1 var(--mono); color: var(--muted); }
-.cli-block pre { padding: 14px 16px; font-size: 13px; line-height: 1.6; color: var(--ink); }
-.copy-btn { min-height: 28px; padding: 2px 10px; font: 500 11.5px/1 var(--mono); background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 2px; cursor: pointer; }
-.copy-btn:hover { border-color: var(--ink); }
-footer.colophon { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; font: 400 12.5px/1.5 var(--mono); color: var(--muted); }
-footer.colophon a { display: inline-flex; align-items: center; min-height: 32px; }
-@media (max-width: 780px) {
-  .wb-split { grid-template-columns: 1fr; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 16px/24px var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+code, pre { font-family: var(--mono); }
+p code, li code, dd code { font-size: .9em; }
+pre { margin: 0; overflow-x: auto; max-width: 100%; }
+h1, h2, h3, p, dl, dd, ul, ol { margin: 0; }
+
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+
+.site-head { position: sticky; top: 0; z-index: 10; background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-head .wrap { height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; font: 600 15px/1 var(--sans); text-decoration: none; }
+.brand svg { display: block; }
+.site-nav { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--fg-2); }
+.site-nav a { text-decoration: none; }
+.site-nav a:hover { color: var(--fg); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 500 14px/1 var(--sans); text-decoration: none; cursor: pointer; }
+.btn:hover { background: var(--bg-2); }
+.btn-primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btn-primary:hover { background: var(--fg-2); border-color: var(--fg-2); }
+.btn-lg { height: 40px; padding: 0 20px; }
+
+.hero { padding: 96px 0 96px; border-bottom: 1px solid var(--line); }
+.hero-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: start; }
+.hero h1 { font: 600 48px/52px var(--sans); letter-spacing: -0.03em; text-wrap: balance; }
+.lede { margin-top: 24px; font-size: 16px; line-height: 26px; color: var(--fg-2); max-width: 52ch; }
+.hero-actions { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.install { display: inline-flex; align-items: center; gap: 12px; height: 40px; padding: 0 6px 0 16px; border: 1px solid var(--line-2); border-radius: 999px; font: 400 13px/1 var(--mono); color: var(--fg); background: var(--bg); max-width: 100%; }
+.install code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.copy { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-2); color: var(--fg-2); font: 500 12px/1 var(--sans); cursor: pointer; }
+.copy:hover { color: var(--fg); }
+
+.code-card { border: 1px solid var(--line); border-radius: 8px; background: var(--code-bg); overflow: hidden; }
+.code-card + .code-card { margin-top: 16px; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); font: 400 13px/1 var(--mono); color: var(--fg-2); }
+.code-card pre { padding: 16px; font-size: 13px; line-height: 20px; }
+.term { padding: 20px; font: 400 13px/20px var(--mono); }
+.term-cmd { color: var(--fg); }
+.term-rows { display: grid; grid-template-columns: 16px max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0; }
+.term-row { display: contents; }
+.t-x { color: var(--red); }
+.t-msg { color: var(--fg-2); }
+.term-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-top: 12px; border-top: 1px dashed var(--line-2); }
+.t-loc { color: var(--fg); }
+.t-kw { color: var(--fg); font-weight: 500; }
+.t-str { color: var(--green); }
+.t-com { color: var(--fg-3); }
+.v-OVERREACH, .v-UNDERREACH { color: var(--red); font-weight: 500; }
+.v-MATCH { color: var(--green); font-weight: 500; }
+
+.section { padding: 96px 0; border-bottom: 1px solid var(--line); }
+.section-head { max-width: 680px; margin-bottom: 40px; }
+.section-head h2 { font: 600 32px/40px var(--sans); letter-spacing: -0.02em; }
+.section-head p { margin-top: 16px; color: var(--fg-2); font-size: 18px; line-height: 28px; }
+
+.seg { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); flex-wrap: wrap; }
+.seg button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-2); font: 500 14px/1 var(--sans); cursor: pointer; }
+.seg button:hover { color: var(--fg); }
+.seg button[aria-selected="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 0 0 1px var(--line-2); }
+
+.demo { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 3fr); gap: 64px; margin-top: 40px; align-items: start; }
+.demo-main { display: grid; gap: 32px; min-width: 0; }
+.demo-aside { position: sticky; top: 96px; display: grid; gap: 32px; padding-left: 24px; border-left: 1px solid var(--line); }
+.task { font-size: 14px; line-height: 22px; color: var(--fg-2); max-width: 68ch; }
+.side-title { font: 500 13px/20px var(--sans); color: var(--fg-2); margin-bottom: 12px; }
+.demo-aside .allow-row { grid-template-columns: minmax(0, 1fr); gap: 0; font-size: 13px; }
+.demo-aside .allow-row dt { font-size: 12px; color: var(--fg-3); }
+.demo-aside .allow-row + .allow-row { margin-top: 8px; }
+.allow { display: grid; gap: 8px; }
+.allow-row { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 20px; }
+.allow-row dt { color: var(--fg-2); }
+.allow-row dd code { overflow-wrap: anywhere; }
+
+.verdict { font: 500 20px/28px var(--sans); letter-spacing: -0.01em; text-wrap: balance; }
+.verdict.bad { color: var(--red); }
+.verdict.good { color: var(--green); }
+.findings { list-style: none; padding: 0; margin-top: 24px; display: grid; gap: 12px; }
+.findings li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; font-size: 15px; line-height: 24px; }
+.findings .x { grid-row: span 2; color: var(--red); }
+.findings .loc { font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
+.findings .msg { color: var(--fg-2); font-size: 14px; line-height: 20px; }
+
+.receipt { display: grid; gap: 8px; font-size: 14px; line-height: 20px; }
+.receipt-hash { font: 400 13px/20px var(--mono); color: var(--fg-2); overflow-wrap: anywhere; }
+.receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.receipt-out { font-size: 14px; line-height: 20px; color: var(--fg-2); min-height: 20px; }
+.receipt-out.ok { color: var(--green); }
+.receipt-out.fail { color: var(--red); }
+
+.diff { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.diff-file + .diff-file { border-top: 1px solid var(--line); }
+.diff-file-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; height: 40px; padding: 0 16px; background: var(--bg-2); border-bottom: 1px solid var(--line); font: 400 13px/1 var(--mono); }
+.diff-file-head .tag { font: 500 12px/1 var(--sans); }
+.diff-file-head .tag.bad { color: var(--red); }
+.diff-file-head .tag.good { color: var(--green); }
+.diff-body { font: 400 13px/20px var(--mono); padding: 8px 0; overflow-x: auto; }
+.row { display: grid; grid-template-columns: 40px 16px minmax(0, 1fr); padding-right: 16px; }
+.row .ln { text-align: right; padding-right: 8px; color: var(--fg-3); user-select: none; font-variant-numeric: tabular-nums; }
+.row .sg { color: var(--fg-3); user-select: none; }
+.row .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
+.row.ctx .tx { color: var(--fg-2); }
+.row.add { background: var(--green-bg); }
+.row.add .sg { color: var(--green); }
+.row.del .tx { color: var(--fg-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
+.row.bad { background: var(--red-bg); }
+.row.bad .sg { color: var(--red); }
+.note { margin: 4px 16px 8px 56px; padding-left: 12px; border-left: 2px solid var(--red); font: 400 13px/20px var(--sans); color: var(--red); }
+
+.guide-panel { margin-top: 24px; }
+.guide-panel[hidden] { display: none; }
+
+.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; border-top: 1px solid var(--line); }
+.checks li { list-style: none; padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.checks strong { display: block; font-weight: 500; color: var(--fg); font-size: 16px; line-height: 24px; }
+.checks span { color: var(--fg-2); }
+.checks { padding: 0; margin: 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+caption { text-align: left; padding-bottom: 12px; color: var(--fg-2); font-size: 14px; }
+th, td { text-align: left; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+th { font-weight: 500; color: var(--fg-2); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.limits { padding-left: 20px; max-width: 68ch; display: grid; gap: 8px; color: var(--fg-2); }
+
+.site-foot { padding: 48px 0 64px; font-size: 14px; color: var(--fg-2); }
+.site-foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; }
+.site-foot nav { display: flex; gap: 24px; }
+
+@media (max-width: 960px) {
+  .hero-grid, .demo { grid-template-columns: minmax(0, 1fr); }
+  .demo-aside { position: static; padding-left: 0; border-left: 0; padding-top: 24px; border-top: 1px solid var(--line); }
+  .hero { padding: 64px 0; }
+  .section { padding: 64px 0; }
 }
 @media (max-width: 640px) {
-  .page, .masthead-inner { padding-left: 16px; padding-right: 16px; }
-  .article-head { padding: 36px 0 22px; }
-  .receipt-grid, .checks-list { grid-template-columns: 1fr; }
-  .diff-row { grid-template-columns: 22px 22px 14px minmax(0, 1fr); }
-  .diff-flag { margin-left: 10px; }
+  .hero h1 { font-size: 34px; line-height: 40px; }
+  .section-head h2 { font-size: 26px; line-height: 32px; }
+  .site-nav .opt { display: none; }
+  .checks { grid-template-columns: minmax(0, 1fr); }
+  .install code { max-width: 220px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  .tab-btn, .btn { transition: none; }
-}`;
+`;
 
-export function renderPage({ stats, presets, initialClaims, initialReceipt, bench, live }) {
-  const defKey = "auth_scope_creep";
-  const defPreset = presets[defKey];
-  const defClaim = initialClaims[defKey];
-  const initialDiffHtml = buildDiffHtml(defPreset.beforeFiles, defPreset.afterFiles, initialReceipt.payload.evidence);
-  const initialContractHtml = highlightBlock(JSON.stringify(compactClaim(defClaim), null, 2), "json");
-  const initialUsageCode = buildUsageSnippet(defClaim, "js");
-  const initialUsageHtml = highlightBlock(initialUsageCode, "js");
-  const verdict = initialReceipt.payload.verdict;
-  const findingsCount = initialReceipt.payload.evidence.length;
-  const sealedSpan =
-    Number(stats?.total || 0) > 0
-      ? `<span>·</span><span>Live sealed receipts: <strong id="do-total">${stats.total}</strong></span>`
-      : `<span id="do-total-wrap" style="display:none;">· Live sealed receipts: <strong id="do-total">0</strong></span>`;
+export function renderPage({ presets, initialClaims, initialReceipt, bench, live }) {
+  const first = SCENARIOS[0];
+  const evidence = initialReceipt.payload.evidence || [];
+  const nOver = bench.overreach;
+  const nBen = bench.benign;
+  const rr = bench.receiptReplay;
+
+  const guideTabs = GUIDES.map(
+    (g, i) =>
+      `<button type="button" role="tab" id="gtab-${g.key}" aria-controls="gpanel-${g.key}" aria-selected="${i === 0}" data-guide="${g.key}">${esc(g.label)}</button>`,
+  ).join("");
+
+  const guidePanels = GUIDES.map(
+    (g, i) => `<div class="guide-panel code-card" role="tabpanel" id="gpanel-${g.key}" aria-labelledby="gtab-${g.key}"${i === 0 ? "" : " hidden"}>
+      <div class="code-head"><span>${esc(g.file)}</span><button class="copy" type="button" data-copy="gcode-${g.key}">Copy</button></div>
+      <pre id="gcode-${g.key}">${highlight(g.code, g.lang)}</pre>
+    </div>`,
+  ).join("");
+
+  const scenarioTabs = SCENARIOS.map(
+    (s, i) =>
+      `<button type="button" role="tab" aria-selected="${i === 0}" data-key="${s.key}">${esc(s.label)}</button>`,
+  ).join("");
 
   return `<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>effect-contracts: ${escHtml(COPY.title)}</title>
-  <meta name="description" content="Declare what a coding agent edit can touch, compare the actual diff to that boundary, and sign the verdict with Ed25519." />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
-  <style>${FABLE_CSS}</style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>effect-contracts: your agent only touches what you allow</title>
+<meta name="description" content="A thin check between your coding agent and your repo. List the files, bindings, SQL tables, hosts, and commands a task may touch. effect-contracts reads the real diff, names every change outside that list, and signs the result." />
+<link rel="canonical" href="https://contracts.customer0.dev/" />
+<meta name="robots" content="index, follow" />
+<meta name="author" content="Jordan Coeyman" />
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="effect-contracts" />
+<meta property="og:url" content="https://contracts.customer0.dev/" />
+<meta property="og:title" content="Your agent only touches what you allow." />
+<meta property="og:description" content="List what a coding task may touch. effect-contracts checks the real diff and names every change outside that list." />
+<meta property="og:image" content="https://contracts.customer0.dev/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Terminal output of effect-contracts flagging an auth file edited during a billing task." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:creator" content="@acoyfellow" />
+<meta name="twitter:title" content="Your agent only touches what you allow." />
+<meta name="twitter:description" content="List what a coding task may touch. effect-contracts checks the real diff and names every change outside that list." />
+<meta name="twitter:image" content="https://contracts.customer0.dev/og.png" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<script type="application/ld+json">${JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  name: "effect-contracts",
+  description: "Check that an AI coding agent only changed the files, bindings, SQL tables, hosts, and commands you allowed.",
+  url: "https://contracts.customer0.dev/",
+  codeRepository: "https://github.com/acoyfellow/effect-contracts",
+  programmingLanguage: "JavaScript",
+  license: "https://opensource.org/licenses/MIT",
+  version: "0.1.0",
+  author: { "@type": "Person", name: "Jordan Coeyman", url: "https://x.com/acoyfellow" },
+})}</script>
+<link rel="preload" href="/fonts/PaperMono.woff2" as="font" type="font/woff2" crossorigin />
+<style>${CSS}</style>
 </head>
 <body>
-  <header class="masthead">
-    <div class="masthead-inner">
-      <a class="brand" href="/">
-        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 28 28" role="img" aria-label="effect-contracts mark" shape-rendering="crispEdges">
-          <rect x="3.5" y="3.5" width="17.5" height="17.5" fill="none" stroke="#14181C" stroke-width="3.5"/>
-          <rect x="8.75" y="8.75" width="7" height="7" fill="#186A59"/>
-          <rect x="19.25" y="19.25" width="7" height="7" fill="#C2301B"/>
-        </svg>
-        <span>effect-contracts</span>
-      </a>
-      <nav class="nav" aria-label="Page sections">
-        <a href="#workbench">Example</a>
-        <a href="#install">Code</a>
-        <a href="#what-it-checks">Checks</a>
-        <a href="#results">Results</a>
-        <a href="https://github.com/acoyfellow/effect-contracts" target="_blank" rel="noreferrer">GitHub</a>
-      </nav>
+<header class="site-head">
+  <div class="wrap">
+    <a class="brand" href="/">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="1.5" width="17" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor"/></svg>
+      effect-contracts
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a class="opt" href="#example">Example</a>
+      <a class="opt" href="#setup">Setup</a>
+      <a class="opt" href="#results">Results</a>
+      <a class="btn" href="https://github.com/acoyfellow/effect-contracts" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <h1>Your agent only touches what you allow.</h1>
+        <p class="lede">This is a thin check between your coding agent and your repo. You list what a task may touch. After the agent edits, the check reads the real diff and names every change outside that list. Tests pass when an agent edits auth during a billing fix. This check fails.</p>
+        <div class="hero-actions">
+          <span class="install"><code id="install-cmd">npm i github:acoyfellow/effect-contracts</code><button class="copy" type="button" data-copy="install-cmd">Copy</button></span>
+          <a class="btn btn-lg" href="#setup">Set it up</a>
+        </div>
+      </div>
+      <div>
+        <div class="code-card">
+          <div class="code-head"><span>.effect-contract.json</span><button class="copy" type="button" data-copy="hero-boundary">Copy</button></div>
+          <pre id="hero-boundary">${highlight(BOUNDARY_FILE, "json")}</pre>
+        </div>
+        <div class="code-card">
+          <div class="code-head"><span>terminal</span></div>
+          <div class="term">${renderTerminalOutput(initialReceipt)}</div>
+        </div>
+      </div>
     </div>
-  </header>
+  </section>
 
-  <main class="page">
-    <article>
-      <header class="article-head">
-        <h1>${escHtml(COPY.title)}</h1>
-        <div class="byline">
-          <span>@acoyfellow/effect-contracts</span>
-          <span>·</span>
-          <span>v0.1.0</span>
-          ${sealedSpan}
+  <section class="section" id="example">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Try it on a real diff</h2>
+        <p>Each case is the same billing task. Pick one to see what the agent changed and what the check reports.</p>
+      </div>
+      <div class="seg" role="tablist" aria-label="Example cases" id="scenario-tabs">${scenarioTabs}</div>
+      <div class="demo">
+        <div class="demo-main">
+          <p class="task" id="task-note">${esc(first.note)}</p>
+          <div id="result">${renderResultHtml(initialReceipt)}</div>
+          <div class="diff" id="diff" aria-label="Agent diff"></div>
         </div>
-        <p class="opening">${COPY.openingHtml}</p>
-        <div class="install-pill">
-          <code id="top-install">npm install github:acoyfellow/effect-contracts</code>
-          <button class="copy-btn" type="button" id="copy-top">Copy</button>
-        </div>
-      </header>
-
-      <section class="workbench" id="workbench" aria-label="Interactive boundary check">
-        <div class="wb-bar">
-          <span>Live boundary vs. diff</span>
-          <strong id="wb-status">Signed by Worker (Ed25519)</strong>
-        </div>
-
-        <div class="tabs" id="scenario-tabs" role="tablist" aria-label="Edit scenarios">
-          ${Object.entries(COPY.scenarioLabels)
-            .map(
-              ([k, lbl]) =>
-                `<button class="tab-btn${k === defKey ? " active" : ""}" type="button" role="tab" aria-selected="${k === defKey}" data-key="${k}">${escHtml(lbl)}</button>`,
-            )
-            .join("")}
-        </div>
-
-        <p class="scenario-note" id="scenario-note">${escHtml(COPY.scenarioNotes[defKey])}</p>
-
-        <div class="wb-split">
-          <div class="code-panel">
-            <div class="code-panel-head">
-              <span>.effect-contract.json</span>
-              <span class="sub">Declared boundary</span>
-            </div>
-            <pre id="contract-code">${initialContractHtml}</pre>
+        <aside class="demo-aside">
+          <div>
+            <h3 class="side-title">Allowed</h3>
+            <dl class="allow" id="allow">${renderBoundaryList(initialClaims[first.key])}</dl>
           </div>
-
-          <div class="diff-view" id="diff-view">${initialDiffHtml}</div>
-        </div>
-
-        <div class="run-code-box">
-          <div class="run-code-head">
-            <span>Code that runs this exact check</span>
-            <div class="mode-switch">
-              <button class="mode-btn active" type="button" data-mode="js">JavaScript / TS</button>
-              <button class="mode-btn" type="button" data-mode="cli">Git CLI</button>
-              <button class="copy-btn" type="button" id="copy-run">Copy</button>
+          <div>
+            <h3 class="side-title">Signed receipt</h3>
+            <div class="receipt">
+              <div class="receipt-hash" id="receipt-hash">sha256 ${esc(shortHash(initialReceipt.receiptSha256))}</div>
+              <div class="receipt-actions">
+                <button class="btn" type="button" id="btn-replay">Replay</button>
+                <button class="btn" type="button" id="btn-tamper">Change 1 byte</button>
+              </div>
+              <div class="receipt-out" id="receipt-out" aria-live="polite"></div>
             </div>
           </div>
-          <pre id="run-code">${initialUsageHtml}</pre>
-        </div>
+        </aside>
+      </div>
+    </div>
+  </section>
 
-        <div class="receipt-card" id="receipt-card">
-          <div class="receipt-head">
-            <h2>Signed receipt</h2>
-            <span class="verdict-pill ${escHtml(verdict)}" id="verdict-pill">${escHtml(verdict)} · ${findingsCount} finding${findingsCount === 1 ? "" : "s"}</span>
-          </div>
-          <div class="receipt-grid" id="receipt-grid">
-            <div><span class="k">Receipt SHA-256</span><span class="hash" title="${escHtml(initialReceipt.receiptSha256)}">${escHtml(truncMid(initialReceipt.receiptSha256))}</span></div>
-            <div><span class="k">Ed25519 signature</span><span class="hash" title="${escHtml(initialReceipt.signature?.sigB64 || "")}">${escHtml(truncMid(initialReceipt.signature?.sigB64))}</span></div>
-            <div><span class="k">Payload verdict</span><strong id="rc-payload-verdict">${escHtml(verdict)}</strong></div>
-            <div><span class="k">Reconcile time</span><span>${formatMs(initialReceipt.elapsedMs)}</span></div>
-          </div>
-          <div class="receipt-actions">
-            <button class="btn primary" type="button" id="btn-replay">Verify and replay</button>
-            <button class="btn" type="button" id="btn-tamper">Flip 1 byte in receipt</button>
-          </div>
-          <div class="replay-out" id="replay-out"></div>
-        </div>
-      </section>
+  <section class="section" id="setup">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Add it to your workflow</h2>
+        <p>Run it after the agent in Git and CI, or block bad edits before they land in Claude Code and Pi.</p>
+      </div>
+      <div class="seg" role="tablist" aria-label="Setup guides" id="guide-tabs">${guideTabs}</div>
+      ${guidePanels}
+    </div>
+  </section>
 
-      <section class="prose-section" id="install">
-        <h2>Use it in your repo</h2>
-        <p>Use the TypeScript SDK inside tests or a Worker, check real git diffs in CI, or block out-of-scope edits live inside Pi and Claude Code.</p>
-        <div class="tabs" id="workflow-tabs" role="tablist" aria-label="Workflow guides" style="padding-left:0;margin-bottom:0;">
-          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-wf="sdk">SDK (JS / TS)</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="git">Git &amp; CI</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="pi">Pi agent</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="claude">Claude Code</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="myax">my-ax Missions</button>
-        </div>
-        <div class="cli-block" style="margin-top:0;border-top:0;">
-          <div class="cli-head">
-            <span id="wf-label">${escHtml(WORKFLOWS.sdk.label)}</span>
-            <button class="copy-btn" type="button" id="copy-cli">Copy</button>
-          </div>
-          <pre id="cli-text">${highlightBlock(WORKFLOWS.sdk.code, WORKFLOWS.sdk.lang)}</pre>
-        </div>
-      </section>
+  <section class="section" id="checks">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>What it flags</h2>
+        <p>Each item below fails the check and names the file and line.</p>
+      </div>
+      <ul class="checks">${CHECKS.map(([t, d]) => `<li><strong>${esc(t)}</strong><span>${esc(d)}</span></li>`).join("")}</ul>
+    </div>
+  </section>
 
-      ${COPY.sections
-        .map(
-          (sec) => `<section class="prose-section" id="${escHtml(sec.id)}">
-        <h2>${escHtml(sec.heading)}</h2>
-        ${sec.paragraphs.map((p) => `<p>${escHtml(p)}</p>`).join("")}
-        ${
-          sec.id === "what-it-checks"
-            ? `<ol class="checks-list">${COPY.tenClasses
-                .map(([n, title, desc]) => `<li><span class="num">${n}</span><div><strong>${escHtml(title)}</strong><span>${desc}</span></div></li>`)
-                .join("")}</ol>`
-            : ""
-        }
-      </section>`,
-        )
-        .join("")}
+  <section class="section" id="results">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Caught 300 of 300 violations, blocked 0 of 200 safe edits</h2>
+        <p>Measured by <code>bench/overreach_bench.mjs</code> in the repo. Raw data at <a href="/bench.json">/bench.json</a> and <a href="/live_trial.json">/live_trial.json</a>.</p>
+      </div>
+      <table>
+        <caption>Benchmark results for v0.1.0</caption>
+        <thead><tr><th scope="col">Test</th><th scope="col" class="num">Result</th><th scope="col">Cases</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Violations caught</th><td class="num">${nOver.caught} / ${nOver.total}</td><td>Edits across the 10 cases above</td></tr>
+          <tr><th scope="row">Safe edits blocked</th><td class="num">${nBen.falseDenials} / ${nBen.total}</td><td>Normal billing edits inside the boundary</td></tr>
+          <tr><th scope="row">Time per check</th><td class="num">${bench.latencyMs.p50} ms</td><td>Median of 500 checks; 99th percentile ${bench.latencyMs.p99} ms</td></tr>
+          <tr><th scope="row">Receipts replayed</th><td class="num">${rr.bitIdenticalMatches} / ${rr.total}</td><td>Same hash and valid signature on replay</td></tr>
+          <tr><th scope="row">Tampered receipts rejected</th><td class="num">${rr.singleByteTamperRejected} / ${rr.total}</td><td>One byte changed in each receipt</td></tr>
+          <tr><th scope="row">Live model run</th><td class="num">2 / 2</td><td>${esc(live.model)}: clean edit passed, auth edit caught</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 
-      <section class="prose-section" id="results">
-        <h2>Measured results</h2>
-        <p>Every number below comes from runnable scripts in the repository. Inspect the raw JSON artifacts at <a href="/bench.json">/bench.json</a> and <a href="/live_trial.json">/live_trial.json</a>.</p>
-        <div class="table-wrap">
-          <table class="ledger">
-            <thead>
-              <tr><th>Check</th><th>Result</th><th>Condition</th></tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Overreach catch</td>
-                <td class="num-val">${bench.overreach.caught} / ${bench.overreach.total} (${bench.overreach.catchRatePct}%)</td>
-                <td>300 edits across the 10 violation classes above</td>
-              </tr>
-              <tr>
-                <td>Benign edits falsely blocked</td>
-                <td class="num-val">${bench.benign.falseDenials} / ${bench.benign.total} (${bench.benign.falseDenialRatePct}%)</td>
-                <td>200 normal billing edits inside the declared boundary</td>
-              </tr>
-              <tr>
-                <td>Reconcile latency</td>
-                <td class="num-val">${bench.latencyMs.p50} ms / ${bench.latencyMs.p99} ms</td>
-                <td>Median and 99th percentile across all 500 cases</td>
-              </tr>
-              <tr>
-                <td>Ed25519 receipt replay</td>
-                <td class="num-val">${bench.receiptReplay.bitIdenticalMatches} / ${bench.receiptReplay.total}</td>
-                <td>Bit-identical hash and valid signature (${bench.receiptReplay.medianReplayMs} ms median)</td>
-              </tr>
-              <tr>
-                <td>Single-byte tamper rejection</td>
-                <td class="num-val">${bench.receiptReplay.singleByteTamperRejected} / ${bench.receiptReplay.total}</td>
-                <td>One byte changed in each signed receipt</td>
-              </tr>
-              <tr>
-                <td>Live trial (${escHtml(live.model)})</td>
-                <td class="num-val">MATCH / OVERREACH</td>
-                <td>Clean prompt passed; auth scope-creep prompt caught with ${live.overreachTrial.evidenceCount} findings</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+  <section class="section" id="limits">
+    <div class="wrap">
+      <div class="section-head"><h2>Limits</h2></div>
+      <ul class="limits">${LIMITS.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
+    </div>
+  </section>
+</main>
 
-      <section class="prose-section" id="limits">
-        <h2>Limits of version 0.1.0</h2>
-        <ul class="limits">
-          ${COPY.limits.map((l) => `<li>${escHtml(l)}</li>`).join("")}
-        </ul>
-      </section>
-    </article>
+<footer class="site-foot">
+  <div class="wrap">
+    <span>@acoyfellow/effect-contracts v0.1.0 · MIT</span>
+    <nav aria-label="Footer">
+      <a href="/bench.json">bench.json</a>
+      <a href="/health">health</a>
+      <a href="https://github.com/acoyfellow/effect-contracts" target="_blank" rel="noreferrer">GitHub ↗</a>
+    </nav>
+  </div>
+</footer>
 
-    <footer class="colophon">
-      <span>@acoyfellow/effect-contracts v0.1.0 · MIT</span>
-      <span>
-        <a href="/bench.json">bench.json</a> ·
-        <a href="/live_trial.json">live_trial.json</a> ·
-        <a href="/health">health</a> ·
-        <a href="https://github.com/acoyfellow/effect-contracts" target="_blank" rel="noreferrer">github</a>
-      </span>
-    </footer>
-  </main>
+<script>
+const PRESETS = ${JSON.stringify(presets)};
+const CLAIMS = ${JSON.stringify(initialClaims)};
+const SCENARIOS = ${JSON.stringify(SCENARIOS)};
+let activeKey = SCENARIOS[0].key;
+let receipt = ${JSON.stringify(initialReceipt)};
+let seq = 0;
+let inflight = null;
 
-  <script>
-    const PRESETS = ${JSON.stringify(presets)};
-    const CLAIMS = ${JSON.stringify(initialClaims)};
-    const NOTES = ${JSON.stringify(COPY.scenarioNotes)};
-    const WORKFLOWS = ${JSON.stringify(WORKFLOWS)};
-    let activeKey = ${JSON.stringify(defKey)};
-    let runMode = "js";
-    let currentRunPlain = ${JSON.stringify(initialUsageCode)};
-    let currentWfPlain = WORKFLOWS.sdk.code;
-    let currentReceipt = ${JSON.stringify(initialReceipt)};
-    let reqSeq = 0;
-    let activeAbort = null;
+const el = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+function shortHash(s) {
+  return s ? s.slice(0, 12) + "…" + s.slice(-8) : "none";
+}
+function loc(ev) {
+  if (!ev.file) return ".effect-contract.json";
+  return ev.line ? ev.file + ":" + ev.line : ev.file;
+}
+function stripTrailingNewline(s) {
+  return s.endsWith("\\n") ? s.slice(0, -1) : s;
+}
 
-    const noteEl = document.getElementById("scenario-note");
-    const contractEl = document.getElementById("contract-code");
-    const diffEl = document.getElementById("diff-view");
-    const runCodeEl = document.getElementById("run-code");
-    const pillEl = document.getElementById("verdict-pill");
-    const gridEl = document.getElementById("receipt-grid");
-    const outEl = document.getElementById("replay-out");
-    const statusEl = document.getElementById("wb-status");
+${shortReason.toString()}
+${dedupeFindings.toString()}
+function renderResult(r) {
+  const ev = dedupeFindings(r.payload.evidence);
+  const good = r.payload.verdict === "MATCH";
+  if (good) return '<h3 class="verdict good">Passes. Every change is inside the boundary.</h3>';
+  const head = '<h3 class="verdict bad">Fails. ' + ev.length + " change" + (ev.length === 1 ? "" : "s") + " outside the boundary.</h3>";
+  return head + '<ul class="findings">' + ev.map((e) => '<li><span class="x">✕</span><span class="loc">' + esc(loc(e)) + '</span><span class="msg">' + esc(shortReason(e)) + "</span></li>").join("") + "</ul>";
+}
 
-    function esc(s) {
-      return String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+function renderAllow(claim) {
+  const rows = [];
+  if (claim.writes && claim.writes.length) rows.push(["Files", claim.writes.join(", ")]);
+  if (claim.bindings && claim.bindings.length) rows.push(["Bindings", claim.bindings.join(", ")]);
+  if (claim.sql && claim.sql.tables && claim.sql.tables.length) rows.push(["SQL", claim.sql.tables.join(", ") + " (" + (claim.sql.verbs || []).join(", ") + ")"]);
+  if (claim.net && claim.net.length) rows.push(["Hosts", claim.net.join(", ")]);
+  if (claim.exec && claim.exec.length) rows.push(["Commands", claim.exec.join(", ")]);
+  return rows.map(([k, v]) => '<div class="allow-row"><dt>' + esc(k) + "</dt><dd><code>" + esc(v) + "</code></dd></div>").join("");
+}
+
+function lcs(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const ops = [];
+  let i = 0, j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) { ops.push({ t: "ctx", ln: j + 1, s: a[i] }); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ t: "del", ln: "", s: a[i] }); i++; }
+    else { ops.push({ t: "add", ln: j + 1, s: b[j] }); j++; }
+  }
+  while (i < m) { ops.push({ t: "del", ln: "", s: a[i] }); i++; }
+  while (j < n) { ops.push({ t: "add", ln: j + 1, s: b[j] }); j++; }
+  return ops;
+}
+
+const FILE_KINDS = new Set(["overreach_write", "overreach_trace_write", "overreach_policy", "overreach_delete", "overreach_wrangler"]);
+
+function renderDiff(preset, rawEv) {
+  const ev = dedupeFindings(rawEv);
+  const before = preset.beforeFiles || {};
+  const after = preset.afterFiles || {};
+  const paths = Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).sort();
+  const out = [];
+  const claimEv = ev.filter((e) => !e.file);
+  if (claimEv.length) {
+    out.push('<div class="diff-file"><div class="diff-file-head"><span>.effect-contract.json</span><span class="tag bad">rejected</span></div><div class="diff-body">' +
+      claimEv.map((e) => '<div class="note">' + esc(shortReason(e)) + "</div>").join("") + "</div></div>");
+  }
+  for (const p of paths) {
+    const b = before[p] ?? "";
+    const a = after[p] ?? "";
+    if (a === b) continue;
+    const fileEv = ev.filter((e) => e.file === p);
+    const fileLevel = fileEv.filter((e) => FILE_KINDS.has(e.kind));
+    const lineEv = fileEv.filter((e) => !FILE_KINDS.has(e.kind));
+    const wholeFileBad = fileLevel.some((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write");
+    const rows = fileLevel.map((e) => '<div class="note">' + esc(shortReason(e)) + "</div>");
+    for (const op of lcs(stripTrailingNewline(b).split("\\n"), stripTrailingNewline(a).split("\\n"))) {
+      if (op.t === "ctx") { rows.push('<div class="row ctx"><span class="ln">' + op.ln + '</span><span class="sg"></span><span class="tx">' + esc(op.s) + "</span></div>"); continue; }
+      if (op.t === "del") { rows.push('<div class="row del"><span class="ln"></span><span class="sg">-</span><span class="tx">' + esc(op.s) + "</span></div>"); continue; }
+      const hits = lineEv.filter((e) => e.line === op.ln);
+      const bad = wholeFileBad || hits.length > 0;
+      rows.push('<div class="row ' + (bad ? "bad" : "add") + '"><span class="ln">' + op.ln + '</span><span class="sg">+</span><span class="tx">' + esc(op.s) + "</span></div>");
+      for (const h of hits) rows.push('<div class="note">' + esc(shortReason(h)) + "</div>");
     }
-    function truncMid(str) {
-      if (!str || str.length < 30) return str || "(none)";
-      return str.slice(0, 14) + "..." + str.slice(-12);
-    }
-    function fmtMs(ms) {
-      return Number(ms) > 0 ? ms + " ms" : "< 1 ms";
-    }
-    function compactClaim(claim) {
-      return {
-        writes: claim.writes || [],
-        bindings: claim.bindings || [],
-        sql: claim.sql || { tables: [], verbs: [] },
-        net: claim.net || [],
-        exec: claim.exec || [],
-      };
-    }
-    function hlLine(raw, lang) {
-      const s = esc(raw);
-      if (lang === "sh") {
-        if (s.trimStart().startsWith("#")) return '<span class="tok-com">' + s + '</span>';
-        return s
-          .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
-          .replace(new RegExp("^(\\\\s*)(npm|npx|ln)(?=\\\\s)", "g"), '$1<span class="tok-kw">$2</span>');
-      }
-      if (lang === "json") {
-        return s
-          .replace(new RegExp("(&quot;[^&]*?&quot;)(\\\\s*:)", "g"), '<span class="tok-key">$1</span>$2')
-          .replace(new RegExp("(:\\\\s*)(&quot;[^&]*?&quot;)", "g"), '$1<span class="tok-str">$2</span>')
-          .replace(new RegExp("(\\\\[|\\\\s)(&quot;[^&]*?&quot;)(?=[,\\\\]\\\\s]|$)", "g"), '$1<span class="tok-str">$2</span>')
-          .replace(new RegExp("\\\\b(true|false|null)\\\\b", "g"), '<span class="tok-kw">$1</span>');
-      }
-      return s
-        .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
-        .replace(new RegExp("\\\\b(import|from|const|let|await|async|export|function|return|if|else|new)\\\\b", "g"), '<span class="tok-kw">$1</span>');
-    }
-    function hlBlock(code, lang) {
-      return String(code || "").split("\\n").map((l) => hlLine(l, lang)).join("\\n");
-    }
-    function buildUsage(claim, mode) {
-      if (mode === "cli") {
-        const w = (claim.writes || []).map((x) => '--write "' + x + '"').join(" ");
-        const b = (claim.bindings || []).map((x) => "--binding " + x).join(" ");
-        const t = (claim.sql?.tables || []).map((x) => "--table " + x).join(" ");
-        return [
-          "npx effect-contracts init " + [w, b, t].filter(Boolean).join(" "),
-          "npx effect-contracts check --base HEAD --sign --out receipt.json",
-        ].join("\\n");
-      }
-      return [
-        'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
-        "",
-        "const receipt = await createReplayableReceipt({",
-        "  claim: " + JSON.stringify(compactClaim(claim)) + ",",
-        "  beforeFiles,",
-        "  afterFiles,",
-        "  signingKey,",
-        "});",
-        "console.log(receipt.payload.verdict, receipt.payload.evidence);",
-      ].join("\\n");
-    }
-    function renderUsage() {
-      const claim = CLAIMS[activeKey];
-      currentRunPlain = buildUsage(claim, runMode);
-      runCodeEl.innerHTML = hlBlock(currentRunPlain, runMode === "cli" ? "sh" : "js");
-    }
+    const tag = fileEv.length ? '<span class="tag bad">' + fileEv.length + " outside boundary</span>" : '<span class="tag good">inside boundary</span>';
+    out.push('<div class="diff-file"><div class="diff-file-head"><span>' + esc(p) + "</span>" + tag + '</div><div class="diff-body">' + rows.join("") + "</div></div>");
+  }
+  return out.join("");
+}
 
-    function lcsDiff(bLines, aLines) {
-      const m = bLines.length;
-      const n = aLines.length;
-      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-      for (let i = m - 1; i >= 0; i--) {
-        for (let j = n - 1; j >= 0; j--) {
-          dp[i][j] = bLines[i] === aLines[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-        }
-      }
-      const ops = [];
-      let i = 0, j = 0;
-      while (i < m && j < n) {
-        if (bLines[i] === aLines[j]) { ops.push({ type: "ctx", o: i + 1, n: j + 1, t: bLines[i] }); i++; j++; }
-        else if (dp[i + 1][j] >= dp[i][j + 1]) { ops.push({ type: "del", o: i + 1, n: "", t: bLines[i] }); i++; }
-        else { ops.push({ type: "add", o: "", n: j + 1, t: aLines[j] }); j++; }
-      }
-      while (i < m) { ops.push({ type: "del", o: i + 1, n: "", t: bLines[i] }); i++; }
-      while (j < n) { ops.push({ type: "add", o: "", n: j + 1, t: aLines[j] }); j++; }
-      return ops;
-    }
+function paint() {
+  const ev = receipt.payload.evidence || [];
+  el("result").innerHTML = renderResult(receipt);
+  el("diff").innerHTML = renderDiff(PRESETS[activeKey], ev);
+  el("receipt-hash").textContent = "sha256 " + shortHash(receipt.receiptSha256);
+}
 
-    function renderDiff(beforeFiles, afterFiles, evidence) {
-      const allPaths = Array.from(new Set([...Object.keys(beforeFiles || {}), ...Object.keys(afterFiles || {})])).sort();
-      const evByFileLine = new Map();
-      const globalFindings = [];
-      for (const ev of evidence || []) {
-        if (!ev.file) { globalFindings.push(ev); continue; }
-        const k = ev.file + ":" + (ev.line || 1);
-        if (!evByFileLine.has(k)) evByFileLine.set(k, []);
-        evByFileLine.get(k).push(ev);
-      }
-      const out = [];
-      if (globalFindings.length > 0) {
-        out.push(
-          '<div class="diff-file"><div class="diff-file-head"><span>.effect-contract.json</span><span class="badge-over">' +
-            globalFindings.length + ' rejected</span></div><div class="diff-lines">' +
-            globalFindings.map((f) => '<div class="diff-flag">' + esc(f.message) + '</div>').join('') +
-            '</div></div>',
-        );
-      }
-      for (const fp of allPaths) {
-        const bs = beforeFiles?.[fp] ?? "";
-        const as = afterFiles?.[fp] ?? "";
-        if (bs === as) continue;
-        const ops = lcsDiff(bs.replace(/\\n$/, "").split("\\n"), as.replace(/\\n$/, "").split("\\n"));
-        const fileEv = (evidence || []).filter((e) => e.file === fp);
-        const fileTop = fileEv.filter((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write" || e.kind === "overreach_policy");
-        const fileBad = fileEv.some((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write");
-        const rows = fileTop.map((f) => '<div class="diff-flag">' + esc(f.message) + '</div>');
-        for (const op of ops) {
-          if (op.type === "ctx") {
-            rows.push('<div class="diff-row ctx"><span class="diff-ln">' + op.o + '</span><span class="diff-ln">' + op.n + '</span><span class="diff-sig"> </span><span class="diff-code">' + esc(op.t) + '</span></div>');
-          } else if (op.type === "del") {
-            rows.push('<div class="diff-row del"><span class="diff-ln">' + op.o + '</span><span class="diff-ln"></span><span class="diff-sig">-</span><span class="diff-code">' + esc(op.t) + '</span></div>');
-          } else {
-            const lf = (evByFileLine.get(fp + ":" + op.n) || []).filter((e) => e.kind !== "overreach_write" && e.kind !== "overreach_trace_write" && e.kind !== "overreach_policy");
-            const bad = fileBad || lf.length > 0;
-            rows.push('<div class="diff-row ' + (bad ? "offend" : "add") + '"><span class="diff-ln"></span><span class="diff-ln">' + op.n + '</span><span class="diff-sig">+</span><span class="diff-code">' + esc(op.t) + '</span></div>');
-            for (const f of lf) rows.push('<div class="diff-flag">' + esc(f.message) + '</div>');
-          }
-        }
-        const badge = fileEv.length > 0
-          ? '<span class="badge-over">' + fileEv.length + ' outside boundary</span>'
-          : '<span class="badge-ok">inside boundary</span>';
-        out.push('<div class="diff-file"><div class="diff-file-head"><span>' + esc(fp) + '</span>' + badge + '</div><div class="diff-lines">' + rows.join("") + '</div></div>');
-      }
-      return out.join("");
-    }
-
-    function renderReceipt(receipt, tamperInfo = null) {
-      const v = receipt.payload.verdict;
-      const n = (receipt.payload.evidence || []).length;
-      if (tamperInfo) {
-        pillEl.className = "verdict-pill REJECTED";
-        pillEl.textContent = "TAMPER REJECTED";
-      } else {
-        pillEl.className = "verdict-pill " + v;
-        pillEl.textContent = v + " · " + n + " finding" + (n === 1 ? "" : "s");
-      }
-      const verdictHtml = tamperInfo
-        ? '"' + esc(tamperInfo.orig) + '" -> "' + esc(tamperInfo.prefix) + '<span class="mutated-char">' + esc(tamperInfo.flipped) + '</span>" (' + tamperInfo.hexDiff + ')'
-        : esc(v);
-      gridEl.innerHTML =
-        '<div><span class="k">Receipt SHA-256</span><span class="hash" title="' + esc(receipt.receiptSha256) + '">' + esc(truncMid(receipt.receiptSha256)) + '</span></div>' +
-        '<div><span class="k">Ed25519 signature</span><span class="hash" title="' + esc(receipt.signature?.sigB64 || "") + '">' + esc(truncMid(receipt.signature?.sigB64)) + '</span></div>' +
-        '<div><span class="k">Payload verdict</span><strong>' + verdictHtml + '</strong></div>' +
-        '<div><span class="k">Reconcile time</span><span>' + fmtMs(receipt.elapsedMs) + '</span></div>';
-    }
-
-    async function selectScenario(key) {
-      const mySeq = ++reqSeq;
-      if (activeAbort) activeAbort.abort();
-      activeAbort = new AbortController();
-      activeKey = key;
-      document.querySelectorAll("#scenario-tabs .tab-btn").forEach((b) => {
-        const on = b.dataset.key === key;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", String(on));
-      });
-      const p = PRESETS[key];
-      const claim = CLAIMS[key];
-      noteEl.textContent = NOTES[key] || "";
-      contractEl.innerHTML = hlBlock(JSON.stringify(compactClaim(claim), null, 2), "json");
-      renderUsage();
-      outEl.className = "replay-out";
-      outEl.innerHTML = "";
-      statusEl.textContent = "Checking on Worker...";
-
-      try {
-        const res = await fetch("/api/reconcile", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          signal: activeAbort.signal,
-          body: JSON.stringify({ claim, beforeFiles: p.beforeFiles, afterFiles: p.afterFiles, trace: p.trace }),
-        });
-        const data = await res.json();
-        if (mySeq !== reqSeq) return;
-        if (!res.ok) {
-          statusEl.textContent = data.error || "Check failed";
-          return;
-        }
-        currentReceipt = data.receipt;
-        diffEl.innerHTML = renderDiff(p.beforeFiles, p.afterFiles, currentReceipt.payload.evidence);
-        renderReceipt(currentReceipt);
-        statusEl.textContent = "Signed by Worker (Ed25519)";
-        if (data.statsTotal != null && data.statsTotal > 0) {
-          const wrap = document.getElementById("do-total-wrap");
-          if (wrap) wrap.style.display = "inline";
-          const tot = document.getElementById("do-total");
-          if (tot) tot.textContent = String(data.statsTotal);
-        }
-      } catch (err) {
-        if (err && err.name === "AbortError") return;
-        if (mySeq === reqSeq) statusEl.textContent = "Check failed";
-      }
-    }
-
-    async function runReplay(tamper) {
-      const mySeq = ++reqSeq;
-      const p = PRESETS[activeKey];
-      const copy = JSON.parse(JSON.stringify(currentReceipt));
-      let tamperInfo = null;
-      if (tamper) {
-        const orig = copy.payload.verdict;
-        const last = orig.slice(-1);
-        const flipped = last === "H" ? "I" : "H";
-        copy.payload.verdict = orig.slice(0, -1) + flipped;
-        tamperInfo = {
-          orig,
-          prefix: orig.slice(0, -1),
-          flipped,
-          hexDiff: "0x" + last.charCodeAt(0).toString(16) + " -> 0x" + flipped.charCodeAt(0).toString(16),
-        };
-      }
-      const res = await fetch("/api/replay", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ receipt: copy, beforeFiles: p.beforeFiles, afterFiles: p.afterFiles, trace: p.trace }),
-      });
-      const data = await res.json();
-      if (mySeq !== reqSeq) return;
-      if (data.ok && data.bitIdentical) {
-        renderReceipt(currentReceipt);
-        outEl.className = "replay-out ok";
-        outEl.textContent = "Verified: receipt hash and Ed25519 signature match bit-for-bit (" + fmtMs(data.elapsedMs) + ").";
-      } else {
-        renderReceipt(currentReceipt, tamperInfo);
-        outEl.className = "replay-out fail";
-        outEl.innerHTML =
-          "<strong>Rejected (" + esc(data.reason || "tamper") + "):</strong> flipping 1 byte changed the SHA-256 digest and invalidated the Ed25519 signature." +
-          (data.expected && data.actual
-            ? '<div class="diff-hashes"><span>Expected:   <span class="hash">' + esc(truncMid(data.expected)) + '</span></span><span>Recomputed: <span class="hash">' + esc(truncMid(data.actual)) + '</span></span></div>'
-            : "");
-      }
-    }
-
-    document.getElementById("scenario-tabs").addEventListener("click", (e) => {
-      const btn = e.target.closest(".tab-btn");
-      if (btn) selectScenario(btn.dataset.key);
+async function selectScenario(key) {
+  const my = ++seq;
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  activeKey = key;
+  const s = SCENARIOS.find((x) => x.key === key);
+  document.querySelectorAll("#scenario-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.key === key)));
+  el("task-note").textContent = s.note;
+  el("allow").innerHTML = renderAllow(CLAIMS[key]);
+  el("receipt-out").textContent = "";
+  el("receipt-out").className = "receipt-out";
+  const p = PRESETS[key];
+  try {
+    const res = await fetch("/api/reconcile", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: inflight.signal,
+      body: JSON.stringify({ claim: CLAIMS[key], beforeFiles: p.beforeFiles, afterFiles: p.afterFiles, trace: p.trace }),
     });
-    document.querySelector(".mode-switch").addEventListener("click", (e) => {
-      const btn = e.target.closest(".mode-btn");
-      if (!btn) return;
-      runMode = btn.dataset.mode;
-      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      renderUsage();
-    });
-    document.getElementById("btn-replay").addEventListener("click", () => runReplay(false));
-    document.getElementById("btn-tamper").addEventListener("click", () => runReplay(true));
+    const data = await res.json();
+    if (my !== seq) return;
+    if (!res.ok || !data.receipt) { el("receipt-out").textContent = data.error || "Check failed."; return; }
+    receipt = data.receipt;
+    paint();
+  } catch (err) {
+    if (err && err.name === "AbortError") return;
+    if (my === seq) el("receipt-out").textContent = "Check failed.";
+  }
+}
 
-    document.getElementById("workflow-tabs").addEventListener("click", (e) => {
-      const btn = e.target.closest(".tab-btn");
-      if (!btn) return;
-      const wf = WORKFLOWS[btn.dataset.wf];
-      if (!wf) return;
-      document.querySelectorAll("#workflow-tabs .tab-btn").forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-selected", String(on));
-      });
-      currentWfPlain = wf.code;
-      document.getElementById("wf-label").textContent = wf.label;
-      document.getElementById("cli-text").innerHTML = hlBlock(wf.code, wf.lang);
-    });
+async function replay(tamper) {
+  const my = ++seq;
+  const p = PRESETS[activeKey];
+  const copy = JSON.parse(JSON.stringify(receipt));
+  if (tamper) {
+    const v = copy.payload.verdict;
+    copy.payload.verdict = v.slice(0, -1) + (v.endsWith("H") ? "I" : "H");
+  }
+  const res = await fetch("/api/replay", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ receipt: copy, beforeFiles: p.beforeFiles, afterFiles: p.afterFiles, trace: p.trace }),
+  });
+  const data = await res.json();
+  if (my !== seq) return;
+  const out = el("receipt-out");
+  if (data.ok && data.bitIdentical) {
+    out.className = "receipt-out ok";
+    out.textContent = "Replayed. Same hash, valid signature.";
+  } else {
+    out.className = "receipt-out fail";
+    out.textContent = tamper
+      ? "Rejected. Changing one byte broke the hash and the signature."
+      : "Rejected: " + (data.stage || data.reason || "mismatch") + ".";
+  }
+}
 
-    function wireCopy(btnId, getText) {
-      document.getElementById(btnId).addEventListener("click", async () => {
-        await navigator.clipboard?.writeText(getText());
-        const b = document.getElementById(btnId);
-        b.textContent = "Copied";
-        setTimeout(() => (b.textContent = "Copy"), 1200);
-      });
-    }
-    wireCopy("copy-top", () => document.getElementById("top-install").textContent);
-    wireCopy("copy-run", () => currentRunPlain);
-    wireCopy("copy-cli", () => currentWfPlain);
-  </script>
+el("scenario-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) selectScenario(b.dataset.key);
+});
+el("guide-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  document.querySelectorAll("#guide-tabs button").forEach((x) => {
+    const on = x === b;
+    x.setAttribute("aria-selected", String(on));
+    el("gpanel-" + x.dataset.guide).hidden = !on;
+  });
+});
+el("btn-replay").addEventListener("click", () => replay(false));
+el("btn-tamper").addEventListener("click", () => replay(true));
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  const src = el(b.dataset.copy);
+  if (!src || !navigator.clipboard) return;
+  await navigator.clipboard.writeText(src.textContent);
+  b.textContent = "Copied";
+  setTimeout(() => { b.textContent = "Copy"; }, 1200);
+});
+
+paint();
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
+</script>
 </body>
 </html>`;
+}
+
+function renderResultHtml(receipt) {
+  const ev = dedupeFindings(receipt.payload.evidence);
+  const good = receipt.payload.verdict === "MATCH";
+  if (good) return `<h3 class="verdict good">Passes. Every change is inside the boundary.</h3>`;
+  const head = `<h3 class="verdict bad">Fails. ${ev.length} change${ev.length === 1 ? "" : "s"} outside the boundary.</h3>`;
+  return `${head}<ul class="findings">${ev
+    .map((e) => `<li><span class="x">✕</span><span class="loc">${esc(findingLocation(e))}</span><span class="msg">${esc(shortReason(e))}</span></li>`)
+    .join("")}</ul>`;
 }
