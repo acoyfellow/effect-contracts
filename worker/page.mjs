@@ -1,7 +1,7 @@
 const COPY = {
   title: "The agent fixed billing and also edited auth",
   openingHtml:
-    "The billing tests passed. The agent also edited <code>src/auth/middleware.ts</code> and read <code>env.AUTH_SESSIONS</code>. <code>effect-contracts</code> checks the real diff against a boundary you declare before the run and flags every line that crossed it.",
+    "The billing tests passed. The agent also edited <code>src/auth/middleware.ts</code> and read <code>env.AUTH_SESSIONS</code>. <code>@acoyfellow/effect-contracts</code> checks a real diff against a small boundary file and flags every line that crossed it.",
   scenarioLabels: {
     auth_scope_creep: "Billing task edits auth",
     clean_billing: "Billing edit stays inside",
@@ -31,18 +31,9 @@ const COPY = {
       id: "what-it-checks",
       heading: "What it checks",
       paragraphs: [
-        "Before the agent runs, you declare a small boundary. It lists the allowed files, env bindings, SQL tables and verbs, outbound hosts, and commands. You can write it by hand, or infer it from your domain files and wrangler.jsonc.",
+        "Before the agent runs, you declare a small boundary file. It lists the allowed files, env bindings, SQL tables and verbs, outbound hosts, and commands. You can write .effect-contract.json by hand, or infer it from your domain files and wrangler.jsonc.",
         "After the edit, effect-contracts compares the real diff against that boundary. MATCH means the edit stayed inside. OVERREACH flags every file and line that crossed it. UNDERREACH means nothing changed.",
-        "Across 500 benchmark cases, it caught 300 of 300 overreach edits across 10 classes and blocked 0 of 200 normal edits. Median latency was 0.018 ms, and 99th percentile latency was 0.113 ms.",
-        "In a live trial with @cf/openai/gpt-oss-20b, a clean billing prompt returned MATCH. A prompt that led the model into src/auth/middleware.ts and env.AUTH_SESSIONS returned OVERREACH with 2 findings.",
-      ],
-    },
-    {
-      id: "how-receipts-work",
-      heading: "How receipts work",
-      paragraphs: [
-        "Each verdict is signed with Ed25519. You can store the receipt and replay the check offline later.",
-        "In the replay suite, 100 of 100 replays were bit-identical. Changing one byte in each of 100 signed receipts caused all 100 to fail verification. Median replay took 0.181 ms.",
+        "Each verdict is signed with Ed25519 so you can replay the check offline later. Changing one byte breaks both the SHA-256 digest and the signature.",
       ],
     },
   ],
@@ -65,12 +56,188 @@ const COPY = {
   ],
 };
 
+const WORKFLOWS = {
+  sdk: {
+    label: "check-edit.mjs (Node or Cloudflare Workers)",
+    lang: "js",
+    code: [
+      'import {',
+      '  compileAlchemyDomainContract,',
+      '  createReplayableReceipt,',
+      '  generateSigningKeyPair,',
+      '  replayReceipt,',
+      '} from "@acoyfellow/effect-contracts";',
+      '',
+      'const { claim } = compileAlchemyDomainContract({',
+      '  domain: "billing",',
+      '  files: beforeFiles,',
+      '});',
+      '',
+      'const { privateKey, publicKeyB64 } = await generateSigningKeyPair();',
+      'const receipt = await createReplayableReceipt({',
+      '  claim,',
+      '  beforeFiles,',
+      '  afterFiles,',
+      '  signingKey: privateKey,',
+      '  publicKeyB64,',
+      '});',
+      '',
+      'if (!receipt.payload.ok) {',
+      '  console.error(receipt.payload.verdict, receipt.payload.evidence);',
+      '  process.exit(2);',
+      '}',
+      '',
+      'const check = await replayReceipt(receipt, { beforeFiles, afterFiles });',
+      'console.log(check.bitIdentical, check.signatureVerified);',
+    ].join("\n"),
+  },
+  git: {
+    label: ".github/workflows/effect-contract.yml + local CLI",
+    lang: "sh",
+    code: [
+      "npm install github:acoyfellow/effect-contracts",
+      "",
+      "# Infer .effect-contract.json from a domain, or declare paths directly",
+      "npx effect-contracts init --domain billing",
+      'npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices',
+      "",
+      "# Check your real git diff and emit a signed receipt (exits 2 on OVERREACH)",
+      "npx effect-contracts check --base HEAD --sign --out receipt.json",
+      "npx effect-contracts replay receipt.json --base HEAD",
+      "",
+      "# In GitHub Actions on every pull request:",
+      "npx effect-contracts check --base origin/main --head HEAD --sign --out receipt.json",
+    ].join("\n"),
+  },
+  pi: {
+    label: "Pi coding agent (~/.pi/agent/extensions/effect-contracts.ts)",
+    lang: "sh",
+    code: [
+      "# Link the Pi extension once",
+      "ln -sf node_modules/@acoyfellow/effect-contracts/adapters/pi.ts \\",
+      "  ~/.pi/agent/extensions/effect-contracts.ts",
+      "",
+      "# Drop a boundary file into the repo before starting a task",
+      'npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --exec "npm test"',
+      "",
+      "# Pi now blocks out-of-scope write, edit, hashline, and bash tool calls before they run.",
+      "# Inspect the active boundary inside Pi with: /contract-status",
+    ].join("\n"),
+  },
+  claude: {
+    label: "Claude Code (.claude/settings.json)",
+    lang: "json",
+    code: JSON.stringify(
+      {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Write|Edit|MultiEdit|Bash",
+              hooks: [{ type: "command", command: "npx effect-contracts hook" }],
+            },
+          ],
+        },
+      },
+      null,
+      2,
+    ),
+  },
+  myax: {
+    label: "my-ax Mission gate (adapters/my-ax)",
+    lang: "js",
+    code: [
+      'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
+      'import { buildMyAxMissionOutcome } from "@acoyfellow/effect-contracts/adapters/my-ax";',
+      '',
+      'const receipt = await createReplayableReceipt({',
+      '  claim,',
+      '  beforeFiles,',
+      '  afterFiles,',
+      '  signingKey,',
+      '  publicKeyB64,',
+      '});',
+      '',
+      'const outcome = buildMyAxMissionOutcome({',
+      '  missionId: "billing-42",',
+      '  receipt,',
+      '});',
+      '',
+      'if (outcome.action === "escalate_attention") {',
+      '  await sendToDesk(outcome.deskCard);',
+      '}',
+    ].join("\n"),
+  },
+};
+
 function escHtml(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function compactClaim(claim) {
+  return {
+    writes: claim.writes || [],
+    bindings: claim.bindings || [],
+    sql: claim.sql || { tables: [], verbs: [] },
+    net: claim.net || [],
+    exec: claim.exec || [],
+  };
+}
+
+function highlightLine(raw, lang) {
+  const s = escHtml(raw);
+  if (lang === "sh") {
+    if (s.trimStart().startsWith("#")) return `<span class="tok-com">${s}</span>`;
+    return s
+      .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
+      .replace(new RegExp("^(\\s*)(npm|npx|ln)(?=\\s)", "g"), '$1<span class="tok-kw">$2</span>');
+  }
+  if (lang === "json") {
+    return s
+      .replace(new RegExp("(&quot;[^&]*?&quot;)(\\s*:)", "g"), '<span class="tok-key">$1</span>$2')
+      .replace(new RegExp("(:\\s*)(&quot;[^&]*?&quot;)", "g"), '$1<span class="tok-str">$2</span>')
+      .replace(new RegExp("(\\[|\\s)(&quot;[^&]*?&quot;)(?=[,\\]\\s]|$)", "g"), '$1<span class="tok-str">$2</span>')
+      .replace(new RegExp("\\b(true|false|null)\\b", "g"), '<span class="tok-kw">$1</span>');
+  }
+  return s
+    .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
+    .replace(
+      new RegExp("\\b(import|from|const|let|await|async|export|function|return|if|else|new)\\b", "g"),
+      '<span class="tok-kw">$1</span>',
+    );
+}
+
+function highlightBlock(code, lang) {
+  return String(code || "")
+    .split("\n")
+    .map((line) => highlightLine(line, lang))
+    .join("\n");
+}
+
+function buildUsageSnippet(claim, mode) {
+  if (mode === "cli") {
+    const writesArg = (claim.writes || []).map((w) => `--write "${w}"`).join(" ");
+    const bindArg = (claim.bindings || []).map((b) => `--binding ${b}`).join(" ");
+    const tblArg = (claim.sql?.tables || []).map((t) => `--table ${t}`).join(" ");
+    return [
+      `npx effect-contracts init ${[writesArg, bindArg, tblArg].filter(Boolean).join(" ")}`,
+      "npx effect-contracts check --base HEAD --sign --out receipt.json",
+    ].join("\n");
+  }
+  return [
+    'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
+    "",
+    "const receipt = await createReplayableReceipt({",
+    `  claim: ${JSON.stringify(compactClaim(claim))},`,
+    "  beforeFiles,",
+    "  afterFiles,",
+    "  signingKey,",
+    "});",
+    "console.log(receipt.payload.verdict, receipt.payload.evidence);",
+  ].join("\n");
 }
 
 function lcsDiffLines(beforeLines, afterLines) {
@@ -127,7 +294,7 @@ function buildDiffHtml(beforeFiles, afterFiles, evidence) {
   const chunks = [];
   if (globalFindings.length > 0) {
     chunks.push(
-      `<div class="diff-file"><div class="diff-file-head"><span>boundary check</span><span class="badge-over">${globalFindings.length} rejected</span></div><div class="diff-lines">${globalFindings
+      `<div class="diff-file"><div class="diff-file-head"><span>.effect-contract.json</span><span class="badge-over">${globalFindings.length} rejected</span></div><div class="diff-lines">${globalFindings
         .map((f) => `<div class="diff-flag">${escHtml(f.message)}</div>`)
         .join("")}</div></div>`,
     );
@@ -141,7 +308,9 @@ function buildDiffHtml(beforeFiles, afterFiles, evidence) {
     const aLines = afterStr.replace(/\n$/, "").split("\n");
     const ops = lcsDiffLines(bLines, aLines);
     const fileFindings = (evidence || []).filter((e) => e.file === filePath);
-    const fileLevelFindings = fileFindings.filter((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write" || e.kind === "overreach_policy");
+    const fileLevelFindings = fileFindings.filter(
+      (e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write" || e.kind === "overreach_policy",
+    );
     const hasFileViolation = fileFindings.some((e) => e.kind === "overreach_write" || e.kind === "overreach_trace_write");
     const rows = [];
 
@@ -204,51 +373,64 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; 
 a:hover { color: var(--violet); }
 pre { margin: 0; max-width: 100%; overflow-x: auto; font-family: var(--mono); }
 code, kbd, samp { font-family: var(--mono); font-size: .88em; }
+.tok-kw { color: var(--violet); font-weight: 600; }
+.tok-str { color: var(--match); }
+.tok-key { color: var(--ink); font-weight: 600; }
+.tok-com { color: var(--muted); }
 header.masthead { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--hair); }
-.masthead-inner { max-width: 820px; margin: 0 auto; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; min-width: 0; }
+.masthead-inner { max-width: 920px; margin: 0 auto; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; min-width: 0; }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; font: 700 15px/1 var(--mono); letter-spacing: -.01em; color: var(--ink); text-decoration: none; }
 .nav { display: flex; flex-wrap: wrap; gap: 2px 18px; min-width: 0; }
 .nav a { display: inline-flex; align-items: center; min-height: 32px; font: 500 12px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
 .nav a:hover { color: var(--ink); border-bottom-color: var(--ink); }
-.page { max-width: 820px; margin: 0 auto; padding: 0 24px 80px; }
-.article-head { padding: 52px 0 26px; }
-.article-head h1 { margin: 0 0 18px; font: 800 clamp(2.05rem, 6vw, 3.5rem)/1.04 var(--display); font-stretch: 112%; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: break-word; }
-.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 20px; padding: 9px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--hair); font: 400 12px/1.5 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.opening { max-width: 62ch; margin: 0; font-size: 1.15em; line-height: 1.58; color: var(--ink); text-wrap: pretty; }
+.page { max-width: 920px; margin: 0 auto; padding: 0 24px 80px; }
+.article-head { padding: 48px 0 24px; }
+.article-head h1 { margin: 0 0 18px; font: 800 clamp(2.05rem, 5.8vw, 3.45rem)/1.04 var(--display); font-stretch: 112%; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: break-word; }
+.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 18px; padding: 9px 0; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--hair); font: 400 12px/1.5 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.opening { max-width: 66ch; margin: 0 0 18px; font-size: 1.13em; line-height: 1.58; color: var(--ink); text-wrap: pretty; }
 .opening code { background: var(--tint); padding: 1px 5px; border-radius: 2px; font-size: .84em; }
-.workbench { position: relative; margin: 28px 0 56px; min-width: 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; box-shadow: 5px 5px 0 var(--hair); }
+.install-pill { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 8px 6px 14px; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; font: 500 13px/1.4 var(--mono); }
+.install-pill code { overflow-x: auto; white-space: nowrap; }
+.workbench { position: relative; margin: 24px 0 52px; min-width: 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; box-shadow: 5px 5px 0 var(--hair); }
 .wb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 9px 16px; background: var(--tint); border-bottom: 1px solid var(--ink); font: 500 11.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .wb-bar strong { color: var(--ink); font-weight: 600; }
-.wb-task { margin: 0; padding: 13px 16px; border-bottom: 1px solid var(--hair); font-size: 15px; line-height: 1.5; }
-.wb-task::before { content: "TASK"; display: block; margin-bottom: 3px; font: 500 10.5px/1.4 var(--mono); letter-spacing: .12em; color: var(--muted); }
-.boundary-strip { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 11px 16px; border-bottom: 1px solid var(--hair); background: repeating-linear-gradient(90deg, transparent 0 7px, rgba(20, 24, 28, .035) 7px 8px); }
-.boundary-item { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px 3px 8px; background: var(--surface); border: 1px solid var(--hair); border-left: 3px solid var(--violet); font: 400 12px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
-.boundary-item b { font-weight: 600; color: var(--muted); text-transform: uppercase; font-size: 10.5px; letter-spacing: .06em; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 16px 0; border-bottom: 1px solid var(--ink); }
 .tab-btn { min-height: 36px; margin-bottom: -1px; padding: 6px 13px; background: transparent; color: var(--muted); border: 1px solid var(--hair); border-bottom-color: var(--ink); border-radius: 2px 2px 0 0; font: 600 12.5px/1.2 var(--display); font-stretch: 92%; letter-spacing: .02em; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
 .tab-btn:hover { color: var(--ink); background: var(--tint); }
 .tab-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
-.scenario-note { margin: 14px 16px 2px; padding: 2px 0 2px 12px; border-left: 2px solid var(--muted); font-size: 14.5px; line-height: 1.5; color: var(--muted); max-width: 68ch; }
-.diff-view { padding: 0 16px 16px; min-width: 0; }
-.diff-file { margin-top: 12px; min-width: 0; border: 1px solid var(--hair); background: var(--surface); }
+.scenario-note { margin: 14px 16px 12px; padding: 2px 0 2px 12px; border-left: 2px solid var(--muted); font-size: 14.5px; line-height: 1.5; color: var(--muted); max-width: 72ch; }
+.wb-split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; padding: 0 16px 16px; align-items: start; }
+.wb-split > * { min-width: 0; }
+.code-panel { border: 1px solid var(--hair); background: var(--paper); border-radius: 2px; min-width: 0; }
+.code-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 12px/1.5 var(--mono); color: var(--ink); }
+.code-panel-head span.sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.code-panel pre { padding: 12px; font-size: 12.5px; line-height: 1.58; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-view { display: grid; gap: 12px; min-width: 0; }
+.diff-file { min-width: 0; border: 1px solid var(--hair); background: var(--surface); }
 .diff-file-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 12px/1.5 var(--mono); overflow-wrap: anywhere; }
 .badge-over { color: var(--over); font-weight: 600; }
 .badge-ok { color: var(--match); font-weight: 600; }
-.diff-lines { font: 400 13px/1.6 var(--mono); padding: 4px 0; }
-.diff-row { display: grid; grid-template-columns: 32px 32px 18px minmax(0, 1fr); align-items: baseline; padding: 0 12px 0 4px; }
+.diff-lines { font: 400 12.5px/1.58 var(--mono); padding: 4px 0; }
+.diff-row { display: grid; grid-template-columns: 28px 28px 16px minmax(0, 1fr); align-items: baseline; padding: 0 10px 0 4px; }
 .diff-row.ctx { color: var(--muted); }
 .diff-row.add { background: var(--match-bg); }
 .diff-row.del { background: var(--del-bg); color: var(--del-ink); }
 .diff-row.offend { background: var(--over-bg); box-shadow: inset 3px 0 0 var(--over); color: var(--ink); }
-.diff-ln { padding-right: 8px; text-align: right; font-size: 11px; color: var(--muted); opacity: .75; user-select: none; font-variant-numeric: tabular-nums; }
+.diff-ln { padding-right: 6px; text-align: right; font-size: 11px; color: var(--muted); opacity: .75; user-select: none; font-variant-numeric: tabular-nums; }
 .diff-sig { text-align: center; font-weight: 600; user-select: none; }
 .diff-row.add .diff-sig { color: var(--match); }
 .diff-row.del .diff-sig { color: var(--del-ink); }
 .diff-row.offend .diff-sig { color: var(--over); }
 .diff-code { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2px; tab-size: 2; }
-.diff-flag { margin: 2px 12px 6px 82px; padding: 5px 10px; background: var(--ink); color: var(--surface); border-left: 3px solid var(--over); border-radius: 2px; font: 500 11.5px/1.45 var(--mono); overflow-wrap: anywhere; }
+.diff-flag { margin: 2px 10px 6px 72px; padding: 5px 10px; background: var(--ink); color: var(--surface); border-left: 3px solid var(--over); border-radius: 2px; font: 500 11.5px/1.45 var(--mono); overflow-wrap: anywhere; }
 .diff-flag::before { content: "BOUNDARY "; color: #FF8E7B; font-weight: 600; margin-right: 4px; }
-.receipt-card { position: relative; margin: 4px 16px 16px; padding: 20px 16px 16px; min-width: 0; border: 1px solid var(--hair); border-top: 2px dashed var(--ink); background: radial-gradient(circle at 7px 0, var(--tint) 3.5px, transparent 4px) 0 0 / 14px 6px repeat-x, var(--surface); }
+.run-code-box { margin: 0 16px 16px; border: 1px solid var(--hair); background: var(--paper); border-radius: 2px; }
+.run-code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 11.5px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.mode-switch { display: inline-flex; gap: 4px; }
+.mode-btn { min-height: 28px; padding: 2px 10px; font: 500 11.5px/1 var(--mono); background: var(--surface); color: var(--muted); border: 1px solid var(--hair); border-radius: 2px; cursor: pointer; }
+.mode-btn.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.run-code-box pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.58; color: var(--ink); }
+.receipt-card { position: relative; margin: 0 16px 16px; padding: 20px 16px 16px; min-width: 0; border: 1px solid var(--hair); border-top: 2px dashed var(--ink); background: radial-gradient(circle at 7px 0, var(--tint) 3.5px, transparent 4px) 0 0 / 14px 6px repeat-x, var(--surface); }
 .receipt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 14px; }
 .receipt-head h2 { margin: 0; font: 600 12px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); border: 0; padding: 0; }
 .verdict-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 2px; border: 1.5px solid currentColor; font: 700 12px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
@@ -272,16 +454,9 @@ header.masthead { position: sticky; top: 0; z-index: 20; background: var(--paper
 .replay-out.ok { background: var(--match-bg); border-color: var(--match); color: var(--match); }
 .replay-out.fail { background: var(--over-bg); border-color: var(--over); color: var(--ink); }
 .replay-out .diff-hashes { margin-top: 6px; display: grid; gap: 3px; font-size: 12px; }
-details.raw-peek { margin: 0 16px 14px; min-width: 0; border-top: 1px solid var(--hair); }
-details.raw-peek summary { display: flex; align-items: center; gap: 8px; min-height: 36px; font: 400 12px/1 var(--mono); letter-spacing: .04em; color: var(--muted); cursor: pointer; list-style: none; }
-details.raw-peek summary::-webkit-details-marker { display: none; }
-details.raw-peek summary::before { content: "+"; width: 14px; text-align: center; color: var(--ink); }
-details.raw-peek[open] summary::before { content: "-"; }
-details.raw-peek summary:hover { color: var(--ink); }
-details.raw-peek pre { margin-bottom: 8px; padding: 12px; max-height: 320px; overflow: auto; background: var(--tint); border: 1px solid var(--hair); font-size: 12px; line-height: 1.55; color: var(--ink); }
 .prose-section { margin: 52px 0; min-width: 0; }
 .prose-section h2 { margin: 0 0 16px; padding-top: 16px; border-top: 1px solid var(--ink); font: 700 1.55rem/1.18 var(--display); font-stretch: 106%; letter-spacing: -.015em; }
-.prose-section p { max-width: 64ch; margin: 0 0 16px; color: var(--ink); }
+.prose-section p { max-width: 66ch; margin: 0 0 16px; color: var(--ink); }
 .checks-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 22px 0 8px; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
 .checks-list li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--hair); font-size: 14.5px; line-height: 1.45; }
 .checks-list .num { font: 500 12px/1.6 var(--mono); color: var(--muted); }
@@ -293,94 +468,38 @@ table.ledger th { text-align: left; padding: 9px 12px; background: var(--tint); 
 table.ledger td { padding: 9px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
 table.ledger tr:last-child td { border-bottom: 0; }
 table.ledger td.num-val { font: 600 13.5px/1.4 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-ul.limits { margin: 14px 0 0; padding-left: 20px; max-width: 62ch; }
+ul.limits { margin: 14px 0 0; padding-left: 20px; max-width: 64ch; }
 ul.limits li { margin-bottom: 8px; color: var(--ink); }
-.cli-block { position: relative; margin: 16px 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; }
-.cli-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 11.5px/1 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.cli-block { position: relative; margin: 14px 0; background: var(--surface); border: 1px solid var(--ink); border-radius: 2px; }
+.cli-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px; background: var(--tint); border-bottom: 1px solid var(--hair); font: 500 11.5px/1 var(--mono); color: var(--muted); }
 .cli-block pre { padding: 14px 16px; font-size: 13px; line-height: 1.6; color: var(--ink); }
 .copy-btn { min-height: 28px; padding: 2px 10px; font: 500 11.5px/1 var(--mono); background: var(--surface); color: var(--ink); border: 1px solid var(--hair); border-radius: 2px; cursor: pointer; }
 .copy-btn:hover { border-color: var(--ink); }
 footer.colophon { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; font: 400 12.5px/1.5 var(--mono); color: var(--muted); }
 footer.colophon a { display: inline-flex; align-items: center; min-height: 32px; }
+@media (max-width: 780px) {
+  .wb-split { grid-template-columns: 1fr; }
+}
 @media (max-width: 640px) {
   .page, .masthead-inner { padding-left: 16px; padding-right: 16px; }
   .article-head { padding: 36px 0 22px; }
   .receipt-grid, .checks-list { grid-template-columns: 1fr; }
-  .diff-row { grid-template-columns: 24px 24px 14px minmax(0, 1fr); }
-  .diff-flag { margin-left: 12px; }
+  .diff-row { grid-template-columns: 22px 22px 14px minmax(0, 1fr); }
+  .diff-flag { margin-left: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .tab-btn, .btn { transition: none; }
 }`;
 
-const WORKFLOWS = {
-  git: {
-    label: "Git repo or GitHub Actions",
-    code: [
-      "npm install github:acoyfellow/effect-contracts",
-      "",
-      "# 1. Declare a boundary (infer from a domain or pass explicit globs)",
-      "npx effect-contracts init --domain billing",
-      '# or: npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices',
-      "",
-      "# 2. Let your agent edit, then check the real git diff and sign a receipt",
-      "npx effect-contracts check --base HEAD --sign --out receipt.json",
-      "",
-      "# 3. In CI (exits 2 on OVERREACH)",
-      "npx effect-contracts check --base origin/main --head HEAD",
-    ].join("\n"),
-  },
-  pi: {
-    label: "Live inside Pi (blocks edits before they land)",
-    code: [
-      "# Link the extension once",
-      "ln -sf node_modules/@acoyfellow/effect-contracts/adapters/pi.ts ~/.pi/agent/extensions/effect-contracts.ts",
-      "",
-      "# Create .effect-contract.json in the repo before starting a task",
-      'npx effect-contracts init --write "src/billing/**" --binding BILLING_DB',
-      "",
-      "# Pi now blocks out-of-scope write, edit, hashline, and bash calls live.",
-      "# Run /contract-status in Pi to view the active boundary.",
-    ].join("\n"),
-  },
-  claude: {
-    label: "Live inside Claude Code (.claude/settings.json)",
-    code: JSON.stringify(
-      {
-        hooks: {
-          PreToolUse: [
-            {
-              matcher: "Write|Edit|MultiEdit|Bash",
-              hooks: [{ type: "command", command: "npx effect-contracts hook" }],
-            },
-          ],
-        },
-      },
-      null,
-      2,
-    ),
-  },
-  myax: {
-    label: "Inside my-ax Missions (auto_proceed vs Desk card)",
-    code: [
-      'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
-      'import { buildMyAxMissionOutcome } from "@acoyfellow/effect-contracts/adapters/my-ax";',
-      "",
-      "const receipt = await createReplayableReceipt({ claim, beforeFiles, afterFiles, signingKey, publicKeyB64 });",
-      'const outcome = buildMyAxMissionOutcome({ missionId: "billing-42", receipt });',
-      "",
-      '# MATCH -> { action: "auto_proceed", needsOperator: false }',
-      '# OVERREACH -> { action: "escalate_attention", deskCard: { offendingItems, receiptSha256 } }',
-    ].join("\n"),
-  },
-};
-
 export function renderPage({ stats, presets, initialClaims, initialReceipt, bench, live }) {
   const defKey = "auth_scope_creep";
   const defPreset = presets[defKey];
   const defClaim = initialClaims[defKey];
   const initialDiffHtml = buildDiffHtml(defPreset.beforeFiles, defPreset.afterFiles, initialReceipt.payload.evidence);
+  const initialContractHtml = highlightBlock(JSON.stringify(compactClaim(defClaim), null, 2), "json");
+  const initialUsageCode = buildUsageSnippet(defClaim, "js");
+  const initialUsageHtml = highlightBlock(initialUsageCode, "js");
   const verdict = initialReceipt.payload.verdict;
   const findingsCount = initialReceipt.payload.evidence.length;
   const sealedSpan =
@@ -414,9 +533,9 @@ export function renderPage({ stats, presets, initialClaims, initialReceipt, benc
       </a>
       <nav class="nav" aria-label="Page sections">
         <a href="#workbench">Example</a>
+        <a href="#install">Code</a>
         <a href="#what-it-checks">Checks</a>
         <a href="#results">Results</a>
-        <a href="#install">Install</a>
         <a href="https://github.com/acoyfellow/effect-contracts" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
     </div>
@@ -433,21 +552,16 @@ export function renderPage({ stats, presets, initialClaims, initialReceipt, benc
           ${sealedSpan}
         </div>
         <p class="opening">${COPY.openingHtml}</p>
+        <div class="install-pill">
+          <code id="top-install">npm install github:acoyfellow/effect-contracts</code>
+          <button class="copy-btn" type="button" id="copy-top">Copy</button>
+        </div>
       </header>
 
       <section class="workbench" id="workbench" aria-label="Interactive boundary check">
         <div class="wb-bar">
-          <span>Live boundary check</span>
+          <span>Live boundary vs. diff</span>
           <strong id="wb-status">Signed by Worker (Ed25519)</strong>
-        </div>
-
-        <p class="wb-task">Add a <code>currency</code> column to <code>getInvoice</code> in <code>src/billing/invoices.ts</code>.</p>
-
-        <div class="boundary-strip" id="boundary-strip" aria-label="Declared boundary">
-          <span class="boundary-item"><b>Files</b> ${escHtml(defClaim.writes.join(", "))}</span>
-          <span class="boundary-item"><b>Bindings</b> ${escHtml(defClaim.bindings.join(", ") || "none")}</span>
-          <span class="boundary-item"><b>SQL</b> ${escHtml((defClaim.sql.verbs || []).join("/"))} ${escHtml((defClaim.sql.tables || []).join(", "))}</span>
-          <span class="boundary-item"><b>Network</b> ${escHtml(defClaim.net.join(", ") || "none")}</span>
         </div>
 
         <div class="tabs" id="scenario-tabs" role="tablist" aria-label="Edit scenarios">
@@ -461,7 +575,29 @@ export function renderPage({ stats, presets, initialClaims, initialReceipt, benc
 
         <p class="scenario-note" id="scenario-note">${escHtml(COPY.scenarioNotes[defKey])}</p>
 
-        <div class="diff-view" id="diff-view">${initialDiffHtml}</div>
+        <div class="wb-split">
+          <div class="code-panel">
+            <div class="code-panel-head">
+              <span>.effect-contract.json</span>
+              <span class="sub">Declared boundary</span>
+            </div>
+            <pre id="contract-code">${initialContractHtml}</pre>
+          </div>
+
+          <div class="diff-view" id="diff-view">${initialDiffHtml}</div>
+        </div>
+
+        <div class="run-code-box">
+          <div class="run-code-head">
+            <span>Code that runs this exact check</span>
+            <div class="mode-switch">
+              <button class="mode-btn active" type="button" data-mode="js">JavaScript / TS</button>
+              <button class="mode-btn" type="button" data-mode="cli">Git CLI</button>
+              <button class="copy-btn" type="button" id="copy-run">Copy</button>
+            </div>
+          </div>
+          <pre id="run-code">${initialUsageHtml}</pre>
+        </div>
 
         <div class="receipt-card" id="receipt-card">
           <div class="receipt-head">
@@ -480,11 +616,25 @@ export function renderPage({ stats, presets, initialClaims, initialReceipt, benc
           </div>
           <div class="replay-out" id="replay-out"></div>
         </div>
+      </section>
 
-        <details class="raw-peek">
-          <summary>Inspect raw boundary JSON</summary>
-          <pre id="raw-claim">${escHtml(JSON.stringify(defClaim, null, 2))}</pre>
-        </details>
+      <section class="prose-section" id="install">
+        <h2>Use it in your repo</h2>
+        <p>Use the TypeScript SDK inside tests or a Worker, check real git diffs in CI, or block out-of-scope edits live inside Pi and Claude Code.</p>
+        <div class="tabs" id="workflow-tabs" role="tablist" aria-label="Workflow guides" style="padding-left:0;margin-bottom:0;">
+          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-wf="sdk">SDK (JS / TS)</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="git">Git &amp; CI</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="pi">Pi agent</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="claude">Claude Code</button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="myax">my-ax Missions</button>
+        </div>
+        <div class="cli-block" style="margin-top:0;border-top:0;">
+          <div class="cli-head">
+            <span id="wf-label">${escHtml(WORKFLOWS.sdk.label)}</span>
+            <button class="copy-btn" type="button" id="copy-cli">Copy</button>
+          </div>
+          <pre id="cli-text">${highlightBlock(WORKFLOWS.sdk.code, WORKFLOWS.sdk.lang)}</pre>
+        </div>
       </section>
 
       ${COPY.sections
@@ -553,34 +703,6 @@ export function renderPage({ stats, presets, initialClaims, initialReceipt, benc
           ${COPY.limits.map((l) => `<li>${escHtml(l)}</li>`).join("")}
         </ul>
       </section>
-
-      <section class="prose-section" id="install">
-        <h2>Use it in your repo</h2>
-        <p>Install once, declare the boundary for the task, and run the check in Git, CI, Pi, or Claude Code.</p>
-        <div class="tabs" id="workflow-tabs" role="tablist" aria-label="Workflow guides" style="padding-left:0;border-bottom:1px solid var(--ink);margin-bottom:14px;">
-          <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-wf="git">Git &amp; CI</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="pi">Pi agent</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="claude">Claude Code</button>
-          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-wf="myax">my-ax Missions</button>
-        </div>
-        <div class="cli-block">
-          <div class="cli-head">
-            <span id="wf-label">Git repo or GitHub Actions</span>
-            <button class="copy-btn" type="button" id="copy-cli">Copy</button>
-          </div>
-          <pre id="cli-text">npm install github:acoyfellow/effect-contracts
-
-# 1. Declare a boundary (infer from a domain or pass explicit globs)
-npx effect-contracts init --domain billing
-# or: npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices
-
-# 2. Let your agent edit, then check the real git diff and sign a receipt
-npx effect-contracts check --base HEAD --sign --out receipt.json
-
-# 3. In CI (exits 2 on OVERREACH)
-npx effect-contracts check --base origin/main --head HEAD</pre>
-        </div>
-      </section>
     </article>
 
     <footer class="colophon">
@@ -598,18 +720,22 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
     const PRESETS = ${JSON.stringify(presets)};
     const CLAIMS = ${JSON.stringify(initialClaims)};
     const NOTES = ${JSON.stringify(COPY.scenarioNotes)};
+    const WORKFLOWS = ${JSON.stringify(WORKFLOWS)};
     let activeKey = ${JSON.stringify(defKey)};
+    let runMode = "js";
+    let currentRunPlain = ${JSON.stringify(initialUsageCode)};
+    let currentWfPlain = WORKFLOWS.sdk.code;
     let currentReceipt = ${JSON.stringify(initialReceipt)};
     let reqSeq = 0;
     let activeAbort = null;
 
-    const stripEl = document.getElementById("boundary-strip");
     const noteEl = document.getElementById("scenario-note");
+    const contractEl = document.getElementById("contract-code");
     const diffEl = document.getElementById("diff-view");
+    const runCodeEl = document.getElementById("run-code");
     const pillEl = document.getElementById("verdict-pill");
     const gridEl = document.getElementById("receipt-grid");
     const outEl = document.getElementById("replay-out");
-    const rawEl = document.getElementById("raw-claim");
     const statusEl = document.getElementById("wb-status");
 
     function esc(s) {
@@ -622,6 +748,65 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
     function fmtMs(ms) {
       return Number(ms) > 0 ? ms + " ms" : "< 1 ms";
     }
+    function compactClaim(claim) {
+      return {
+        writes: claim.writes || [],
+        bindings: claim.bindings || [],
+        sql: claim.sql || { tables: [], verbs: [] },
+        net: claim.net || [],
+        exec: claim.exec || [],
+      };
+    }
+    function hlLine(raw, lang) {
+      const s = esc(raw);
+      if (lang === "sh") {
+        if (s.trimStart().startsWith("#")) return '<span class="tok-com">' + s + '</span>';
+        return s
+          .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
+          .replace(new RegExp("^(\\\\s*)(npm|npx|ln)(?=\\\\s)", "g"), '$1<span class="tok-kw">$2</span>');
+      }
+      if (lang === "json") {
+        return s
+          .replace(new RegExp("(&quot;[^&]*?&quot;)(\\\\s*:)", "g"), '<span class="tok-key">$1</span>$2')
+          .replace(new RegExp("(:\\\\s*)(&quot;[^&]*?&quot;)", "g"), '$1<span class="tok-str">$2</span>')
+          .replace(new RegExp("(\\\\[|\\\\s)(&quot;[^&]*?&quot;)(?=[,\\\\]\\\\s]|$)", "g"), '$1<span class="tok-str">$2</span>')
+          .replace(new RegExp("\\\\b(true|false|null)\\\\b", "g"), '<span class="tok-kw">$1</span>');
+      }
+      return s
+        .replace(new RegExp("(&quot;[^&]*?&quot;|'[^']*?')", "g"), '<span class="tok-str">$1</span>')
+        .replace(new RegExp("\\\\b(import|from|const|let|await|async|export|function|return|if|else|new)\\\\b", "g"), '<span class="tok-kw">$1</span>');
+    }
+    function hlBlock(code, lang) {
+      return String(code || "").split("\\n").map((l) => hlLine(l, lang)).join("\\n");
+    }
+    function buildUsage(claim, mode) {
+      if (mode === "cli") {
+        const w = (claim.writes || []).map((x) => '--write "' + x + '"').join(" ");
+        const b = (claim.bindings || []).map((x) => "--binding " + x).join(" ");
+        const t = (claim.sql?.tables || []).map((x) => "--table " + x).join(" ");
+        return [
+          "npx effect-contracts init " + [w, b, t].filter(Boolean).join(" "),
+          "npx effect-contracts check --base HEAD --sign --out receipt.json",
+        ].join("\\n");
+      }
+      return [
+        'import { createReplayableReceipt } from "@acoyfellow/effect-contracts";',
+        "",
+        "const receipt = await createReplayableReceipt({",
+        "  claim: " + JSON.stringify(compactClaim(claim)) + ",",
+        "  beforeFiles,",
+        "  afterFiles,",
+        "  signingKey,",
+        "});",
+        "console.log(receipt.payload.verdict, receipt.payload.evidence);",
+      ].join("\\n");
+    }
+    function renderUsage() {
+      const claim = CLAIMS[activeKey];
+      currentRunPlain = buildUsage(claim, runMode);
+      runCodeEl.innerHTML = hlBlock(currentRunPlain, runMode === "cli" ? "sh" : "js");
+    }
+
     function lcsDiff(bLines, aLines) {
       const m = bLines.length;
       const n = aLines.length;
@@ -656,7 +841,7 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
       const out = [];
       if (globalFindings.length > 0) {
         out.push(
-          '<div class="diff-file"><div class="diff-file-head"><span>boundary check</span><span class="badge-over">' +
+          '<div class="diff-file"><div class="diff-file-head"><span>.effect-contract.json</span><span class="badge-over">' +
             globalFindings.length + ' rejected</span></div><div class="diff-lines">' +
             globalFindings.map((f) => '<div class="diff-flag">' + esc(f.message) + '</div>').join('') +
             '</div></div>',
@@ -691,14 +876,6 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
       return out.join("");
     }
 
-    function renderBoundary(claim) {
-      stripEl.innerHTML =
-        '<span class="boundary-item"><b>Files</b> ' + esc((claim.writes || []).join(", ") || "none") + '</span>' +
-        '<span class="boundary-item"><b>Bindings</b> ' + esc((claim.bindings || []).join(", ") || "none") + '</span>' +
-        '<span class="boundary-item"><b>SQL</b> ' + esc(((claim.sql?.verbs || []).join("/") + " " + (claim.sql?.tables || []).join(", ")).trim() || "none") + '</span>' +
-        '<span class="boundary-item"><b>Network</b> ' + esc((claim.net || []).join(", ") || "none") + '</span>';
-    }
-
     function renderReceipt(receipt, tamperInfo = null) {
       const v = receipt.payload.verdict;
       const n = (receipt.payload.evidence || []).length;
@@ -724,7 +901,7 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
       if (activeAbort) activeAbort.abort();
       activeAbort = new AbortController();
       activeKey = key;
-      document.querySelectorAll(".tab-btn").forEach((b) => {
+      document.querySelectorAll("#scenario-tabs .tab-btn").forEach((b) => {
         const on = b.dataset.key === key;
         b.classList.toggle("active", on);
         b.setAttribute("aria-selected", String(on));
@@ -732,8 +909,8 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
       const p = PRESETS[key];
       const claim = CLAIMS[key];
       noteEl.textContent = NOTES[key] || "";
-      renderBoundary(claim);
-      rawEl.textContent = JSON.stringify(claim, null, 2);
+      contractEl.innerHTML = hlBlock(JSON.stringify(compactClaim(claim), null, 2), "json");
+      renderUsage();
       outEl.className = "replay-out";
       outEl.innerHTML = "";
       statusEl.textContent = "Checking on Worker...";
@@ -810,9 +987,15 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
       const btn = e.target.closest(".tab-btn");
       if (btn) selectScenario(btn.dataset.key);
     });
+    document.querySelector(".mode-switch").addEventListener("click", (e) => {
+      const btn = e.target.closest(".mode-btn");
+      if (!btn) return;
+      runMode = btn.dataset.mode;
+      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      renderUsage();
+    });
     document.getElementById("btn-replay").addEventListener("click", () => runReplay(false));
     document.getElementById("btn-tamper").addEventListener("click", () => runReplay(true));
-    const WORKFLOWS = ${JSON.stringify(WORKFLOWS)};
 
     document.getElementById("workflow-tabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".tab-btn");
@@ -824,16 +1007,22 @@ npx effect-contracts check --base origin/main --head HEAD</pre>
         b.classList.toggle("active", on);
         b.setAttribute("aria-selected", String(on));
       });
+      currentWfPlain = wf.code;
       document.getElementById("wf-label").textContent = wf.label;
-      document.getElementById("cli-text").textContent = wf.code;
+      document.getElementById("cli-text").innerHTML = hlBlock(wf.code, wf.lang);
     });
 
-    document.getElementById("copy-cli").addEventListener("click", async () => {
-      await navigator.clipboard?.writeText(document.getElementById("cli-text").textContent);
-      const b = document.getElementById("copy-cli");
-      b.textContent = "Copied";
-      setTimeout(() => (b.textContent = "Copy"), 1200);
-    });
+    function wireCopy(btnId, getText) {
+      document.getElementById(btnId).addEventListener("click", async () => {
+        await navigator.clipboard?.writeText(getText());
+        const b = document.getElementById(btnId);
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy"), 1200);
+      });
+    }
+    wireCopy("copy-top", () => document.getElementById("top-install").textContent);
+    wireCopy("copy-run", () => currentRunPlain);
+    wireCopy("copy-cli", () => currentWfPlain);
   </script>
 </body>
 </html>`;
