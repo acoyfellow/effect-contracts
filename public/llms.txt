@@ -1,0 +1,33 @@
+# effect-contracts
+
+> Your agent only touches what you allow. A thin check between a coding agent and a repo: list the files, env bindings, SQL tables, hosts, and commands a task may touch, then check the real git diff against that list. Every change outside the list is named with its file and line, and the result is signed with Ed25519 so it can be replayed later.
+
+## Use
+
+- Install: `npm install github:acoyfellow/effect-contracts`
+- Write the boundary: `npx effect-contracts init --write "src/billing/**" --binding BILLING_DB --table invoices`
+- Check the diff: `npx effect-contracts check --base HEAD` (exit 0 = inside the boundary, exit 2 = outside)
+- Sign and replay: `npx effect-contracts check --base HEAD --sign --out receipt.json`, then `npx effect-contracts replay receipt.json --base HEAD`
+- Claude Code: add a PreToolUse hook that runs `npx effect-contracts hook`
+- Pi: link `adapters/pi.ts` into `~/.pi/agent/extensions/`
+
+## Boundary file (.effect-contract.json)
+
+- `writes`: file globs the agent may change
+- `bindings`: env bindings the code may use
+- `sql.tables`, `sql.verbs`: SQL tables and statements
+- `net`: outbound hosts
+- `exec`: shell commands
+
+## Results (v0.1.0)
+
+- 300/300 violations caught across 10 cases
+- 0/200 safe edits blocked
+- 0.018 ms median per check, 0.113 ms at the 99th percentile
+- 100/100 signed receipts replay to the same hash; 100/100 one-byte tampers rejected
+
+## Links
+
+- Site: https://contracts.customer0.dev
+- Source: https://github.com/acoyfellow/effect-contracts
+- Benchmark data: https://contracts.customer0.dev/bench.json
