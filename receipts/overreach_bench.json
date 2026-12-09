@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T21:35:14.475Z",
+  "generatedAt": "2026-12-08T21:55:04.973Z",
   "overreach": {
     "total": 300,
     "caught": 300,
@@ -54,15 +54,15 @@
   },
   "latencyMs": {
     "p50": 0.018,
-    "p95": 0.041,
-    "p99": 0.151,
-    "max": 0.681
+    "p95": 0.038,
+    "p99": 0.113,
+    "max": 0.642
   },
   "receiptReplay": {
     "total": 100,
     "bitIdenticalMatches": 100,
     "singleByteTamperRejected": 100,
-    "medianReplayMs": 0.19,
-    "p99ReplayMs": 0.552
+    "medianReplayMs": 0.181,
+    "p99ReplayMs": 0.563
   }
 }

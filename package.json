@@ -18,7 +18,7 @@
   "scripts": {
     "laws": "node scripts/enforce-laws.mjs",
     "specs": "node scripts/verify-drift-lock.mjs",
-    "test": "node --test test/effect_contracts.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "bench": "node bench/overreach_bench.mjs",
     "bench:live": "node bench/live_llm_trial.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8798",
